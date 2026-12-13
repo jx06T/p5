@@ -14,6 +14,8 @@
   const presetList = $('preset-list');
   const presetFeedback = $('preset-feedback');
   const presetSave = $('preset-save');
+  const presetCopy = $('preset-copy');
+  const presetExport = $('preset-export');
 
   let work;
   let channel;
@@ -102,7 +104,7 @@
 
   function syncPresetButtons() {
     const pending = queuedPreset ?? loadingPreset;
-    presetSave.disabled = Boolean(pending);
+    presetSave.disabled = presetCopy.disabled = Boolean(pending);
     for (const button of presetList.querySelectorAll('button')) {
       const key = button.dataset.preset;
       button.setAttribute('aria-pressed', activePreset?.key === key);
@@ -218,27 +220,36 @@
     });
   }
 
-  function savePreset(event) {
-    event.preventDefault();
+  function readPresetDraft() {
     if (!meta || loadingPreset || queuedPreset) return;
-    const name = presetName.value.trim().normalize('NFC');
-    if (!name) {
-      presetFeedback.textContent = '請輸入預設名稱。';
-      return;
-    }
     const seedInput = $('seed');
     if (!seedInput.validity.valid) {
       presetFeedback.textContent = '種子需為 0 至 4294967295 的整數，請返回參數修正。';
       return;
     }
-    const seed = seedInput.value ? seedInput.valueAsNumber : meta.seed;
+    return {
+      name: presetName.value.trim().normalize('NFC'),
+      seed: seedInput.value ? seedInput.valueAsNumber : meta.seed,
+      values: draft
+    };
+  }
+
+  function savePreset(event) {
+    event.preventDefault();
+    const settings = readPresetDraft();
+    if (!settings) return;
+    const { name, seed, values } = settings;
+    if (!name) {
+      presetFeedback.textContent = '請輸入預設名稱。';
+      return;
+    }
     const key = presetPrefix() + name;
     try {
       if (localStorage.getItem(key) !== null) {
         presetFeedback.textContent = '已有同名的參數預設，請換個名稱。';
         return;
       }
-      localStorage.setItem(key, JSON.stringify({ values: draft, seed }));
+      localStorage.setItem(key, JSON.stringify({ values, seed }));
     } catch {
       presetFeedback.textContent = '儲存失敗，瀏覽器目前無法寫入參數預設。';
       return;
@@ -246,6 +257,33 @@
     presetName.value = '';
     presetFeedback.textContent = '已儲存「' + name + '」。';
     refreshPresets('saved:' + name);
+  }
+
+  async function copyPreset() {
+    const settings = readPresetDraft();
+    if (!settings) return;
+    const { name, seed, values } = settings;
+    const text = JSON.stringify({
+      format: 'p5-hub-preset',
+      version: 1,
+      work: work.id,
+      name: name || (activePreset?.key.startsWith('saved:') ? activePreset.name : '自訂預設'),
+      seed,
+      values
+    }, null, 2);
+    const requestedChannel = channel;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      if (requestedChannel !== channel) return;
+      const field = $('preset-export-text');
+      field.value = text;
+      presetExport.showModal();
+      field.focus();
+      field.select();
+      return;
+    }
+    if (requestedChannel === channel) presetFeedback.textContent = '已複製預設文字。';
   }
 
   function loadPreset(preset) {
@@ -527,6 +565,7 @@
     } else showFields();
   });
   presetForm.addEventListener('submit', savePreset);
+  presetCopy.addEventListener('click', copyPreset);
   $('preset-prev').addEventListener('click', () => showPresetPage(-1));
   $('preset-next').addEventListener('click', () => showPresetPage(1));
   window.addEventListener('storage', event => {
@@ -538,6 +577,7 @@
   });
 
   window.addEventListener('keydown', event => {
+    if (presetExport.open) return;
     const id = P5HubKey(event);
     if (!id) return;
     event.preventDefault();

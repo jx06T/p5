@@ -73,12 +73,19 @@
           </div>
           <div class="preset-row">
             <input id="preset-name" type="text" aria-label="預設名稱" placeholder="預設名稱" maxlength="60" required>
-            <button id="preset-save" class="primary" type="submit">儲存目前設定</button>
+            <button id="preset-save" class="primary" type="submit" aria-label="儲存目前設定">儲存</button>
+            <button id="preset-copy" type="button" title="複製目前參數，包含尚未套用的修改">複製預設文字</button>
           </div>
         </form>
         <p id="notice" role="status"></p>
       </aside>
     </section>
   </main>
+  <dialog id="preset-export" aria-labelledby="preset-export-title" aria-describedby="preset-export-help">
+    <h2 id="preset-export-title">複製預設文字</h2>
+    <p id="preset-export-help">瀏覽器無法自動複製，請手動複製下方文字。</p>
+    <textarea id="preset-export-text" aria-label="預設 JSON" rows="10" readonly spellcheck="false"></textarea>
+    <form method="dialog"><button type="submit">關閉</button></form>
+  </dialog>
 </body>
 </html>
