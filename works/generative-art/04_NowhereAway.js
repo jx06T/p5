@@ -68,6 +68,7 @@
 
     // 鏡頭
     rotationPeriod: 24,
+    turnoverFrontSlowdown: 0,
     tilt: -16,
     zoom: 1.10,
     autoRotate: true,
@@ -311,7 +312,9 @@
     const drift = Math.min(.62, .22 * period / C.rotationPeriod);
     const fastPart = (1 - drift) * ease(clamp(age / flipAt, 0, 1));
     const afterFlip = drift * (period - flipAt) / period;
-    const cameraYaw = FRONT_YAW + TAU * (cycle + fastPart + drift * age / period + afterFlip);
+    const orbit = TAU * (cycle + fastPart + drift * age / period + afterFlip);
+    // Ease around the head-on cleaning view without changing the lap or flip timing.
+    const cameraYaw = FRONT_YAW + orbit - C.turnoverFrontSlowdown / 100 * Math.sin(orbit);
     if (age < aimAt) {
       const disc = turnoverWorker(sweepLead + age, parity);
       return { ...disc, u: face * L + disc.x, face, flip: pitch,
@@ -1039,6 +1042,7 @@
     ],
     '鏡頭': [
       ['rotationPeriod', '旋轉一圈（秒）', 6, 90, .5],
+      ...(isGlobe ? [] : [['turnoverFrontSlowdown', '交班清掃面減速（%）', 0, 70, 5]]),
       ['tilt', '俯視角度（°）', -40, 15, 1],
       ['zoom', '物件鏡頭倍率', .6, 1.3, .05],
       ['autoRotate', '播放時自動旋轉']

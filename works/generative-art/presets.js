@@ -93,7 +93,7 @@
       style('04P', '半圈翻面交班', '圓盤快速沿側面滑行，接班後從中下段開始清掃。', 2384,
         { ...turnover, travelSeconds:1.2 }),
       style('04Q', '定點浮現', '翻到背面後，圓盤從清掃起點一邊長大、一邊推開碎片。', 2384,
-        { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8 })
+        { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8, turnoverFrontSlowdown:35 })
     ],
     'nowhere-away-globe': [
       style('04H', '人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),
