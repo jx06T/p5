@@ -173,7 +173,9 @@
           return { id, label, group, type, min, max, step };
         })
       );
-      const saved = loadSettings();
+      const presetId = query.get('preset');
+      const builtIn = window.P5ArtStyles?.[work.id]?.find(preset => preset.id === presetId);
+      const saved = builtIn ?? loadSettings();
       seed = validSeed(saved.seed) ? saved.seed : freshSeed();
       applyValues(saved.values);
       sketch.reset(seed);
@@ -183,12 +185,12 @@
       loading.hidden = true;
       layout();
       notify('ready', {
-        ...state(), fields,
+        ...state(), fields, presetId: builtIn?.id,
         width: canvas.width, height: canvas.height,
         actions: sketch.actions?.map(({ id, label, hidden }) => ({ id, label, hidden })) ?? [],
         seek: Boolean(sketch.seek)
       });
-      saveSettings();
+      if (!builtIn) saveSettings();
     },
     pause: setPaused,
     settingsChanged(patch) {

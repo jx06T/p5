@@ -80,6 +80,23 @@
     return window.P5ArtStyles?.[work.id] ?? [];
   }
 
+  function findBuiltInPreset(id) {
+    return builtInPresets().find(preset => preset.id === id?.toUpperCase());
+  }
+
+  function updateLocation(presetId) {
+    const current = new URL(location.href);
+    current.searchParams.set('work', work.id);
+    if (presetId) current.searchParams.set('preset', presetId);
+    else current.searchParams.delete('preset');
+    if (current.href === location.href) return;
+    try {
+      history.replaceState(history.state, '', current.href);
+    } catch {
+      // A local file URL may disallow history updates.
+    }
+  }
+
   function syncPresetButtons() {
     const pending = queuedPreset ?? loadingPreset;
     presetSave.disabled = Boolean(pending);
@@ -181,7 +198,7 @@
       presetFeedback.textContent = '目前無法讀取瀏覽器中的參數預設。';
     }
     presetGroups = [
-      { label: '內建風格', presets: builtInPresets().map((preset, index) => ({ ...preset, key: 'built-in:' + index })) },
+      { label: '內建風格', presets: builtInPresets() },
       { label: '我的預設', presets: names.map(name => ({ name, key: 'saved:' + name })) }
     ];
     showPresetPage(0, reveal);
@@ -265,8 +282,9 @@
     $('pause').setAttribute('aria-pressed', value);
   }
 
-  function selectWork(id) {
+  function selectWork(id, presetId) {
     work = P5HubWorks.find(item => item.id === id) ?? P5HubWorks[0];
+    const initialPreset = findBuiltInPreset(presetId);
     workSelect.value = work.id;
     channel = String(performance.now());
     meta = draft = undefined;
@@ -294,14 +312,10 @@
     showPresets(false);
     updatePause(false);
     viewer.title = work.title + '｜作品預覽';
-    viewer.src = 'template.html?' + new URLSearchParams({ id: work.id, channel });
-    const current = new URL(location.href);
-    current.searchParams.set('work', work.id);
-    try {
-      history.replaceState(null, '', current.href);
-    } catch {
-      // A local file URL may disallow history updates.
-    }
+    const previewParams = new URLSearchParams({ id: work.id, channel });
+    if (initialPreset) previewParams.set('preset', initialPreset.id);
+    viewer.src = 'template.html?' + previewParams;
+    updateLocation(initialPreset?.id);
   }
 
   function showFields() {
@@ -358,6 +372,8 @@
   function setupControls(data) {
     meta = data;
     draft = { ...data.values };
+    activePreset = findBuiltInPreset(data.presetId);
+    updateLocation(activePreset?.id);
     $('pause').disabled = $('screenshot').disabled = false;
     updatePause(data.paused);
     $('screenshot').title = 'S · PNG ' + data.width + ' × ' + data.height;
@@ -372,7 +388,7 @@
     showPresets(viewPresets && Boolean(groups.length));
     if (!presetForm.hidden) {
       announcePreset();
-      refreshPresets();
+      refreshPresets(activePreset?.key);
     } else if (groups.length) showFields();
     for (const action of data.actions) {
       if (action.hidden) continue;
@@ -425,8 +441,11 @@
       case 'ready':
         setupControls(data);
         break;
-      case 'settings':
+      case 'settings': {
+        const modified = data.seed !== meta.seed ||
+          Object.entries(data.values).some(([key, value]) => value !== meta.values[key]);
         meta.seed = data.seed;
+        meta.values = data.values;
         if (data.patch) {
           for (const id of data.patch) draft[id] = data.values[id];
         } else {
@@ -438,16 +457,19 @@
         if (data.command === 'load-preset' && loadingPreset) {
           activePreset = loadingPreset;
           loadingPreset = undefined;
+          updateLocation(activePreset.id);
           announcePreset();
           syncPresetButtons();
           schedulePreset();
-        } else if (data.command || data.patch) {
+        } else if (modified) {
           activePreset = undefined;
+          updateLocation();
           announcePreset();
           syncPresetButtons();
         }
         if (!form.hidden) showFields();
         break;
+      }
       case 'preset-error':
         loadingPreset = undefined;
         presetFeedback.textContent = '這組參數預設無法套用。';
@@ -524,5 +546,6 @@
     showPresetPage(0, presetList.contains(focused) ? focused.dataset.preset : '');
   }).observe(presetList);
   showPanel();
-  selectWork(new URLSearchParams(location.search).get('work'));
+  const initial = new URLSearchParams(location.search);
+  selectWork(initial.get('work'), initial.get('preset'));
 })();
