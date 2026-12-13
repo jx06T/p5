@@ -292,36 +292,37 @@
     const parity = cycle % 2;
     const face = parity * 2;
     const pitch = parity * Math.PI;
-    // Opposite faces are swapped by the preceding half-turn, so this heading
-    // brings the active face into view in either orientation.
-    const alignedYaw = FRONT_YAW + face * Math.PI / 2 + pitch;
-    const orbitSpeed = TAU / C.rotationPeriod;
+    // Maintain forward motion through the flip. The larger part of the lap
+    // eases off by flipAt, so the active face is framed as the pitch begins.
+    const drift = Math.min(.62, .22 * period / C.rotationPeriod);
+    const fastPart = (1 - drift) * ease(clamp(age / flipAt, 0, 1));
+    const afterFlip = drift * (period - flipAt) / period;
+    const cameraYaw = FRONT_YAW + TAU * (cycle + fastPart + drift * age / period + afterFlip);
     if (age < aimAt) {
       const disc = worker(age);
       return { ...disc, u: face * L + disc.x, face, flip: pitch,
-        cameraYaw: alignedYaw + age * orbitSpeed, stage: 'sweep' };
+        cameraYaw, stage: 'sweep' };
     }
 
-    const start = worker(aimAt);
-    const still = { ...start, u: face * L + start.x, face, active: false, transition: true };
     if (age < flipAt) {
-      const fromYaw = alignedYaw + aimAt * orbitSpeed;
-      const heading = fromYaw + angleDelta(fromYaw, alignedYaw) * ease((age - aimAt) / C.alignSeconds);
-      return { ...still, flip: pitch, cameraYaw: heading, stage: 'align' };
+      const q = (age - aimAt) / C.alignSeconds;
+      const disc = worker(aimAt + C.alignSeconds * (q - q * q / 2));
+      return { ...disc, u: face * L + disc.x, face, flip: pitch, cameraYaw, stage: 'align' };
     }
+    const start = worker(aimAt + C.alignSeconds / 2);
+    const still = { ...start, u: face * L + start.x, face, cameraYaw, active: false, transition: true };
     if (age < dropAt) {
       const turn = Math.PI * ease((age - flipAt) / C.flipSeconds);
-      return { ...still, flip: pitch + turn, cameraYaw: alignedYaw, stage: 'flip' };
+      return { ...still, flip: pitch + turn, stage: 'flip' };
     }
     if (age < travelAt) {
-      return { ...still, flip: pitch + Math.PI, cameraYaw: alignedYaw, stage: 'drop' };
+      return { ...still, flip: pitch + Math.PI, stage: 'drop' };
     }
 
     const q = ease((age - travelAt) / C.travelSeconds);
     const end = worker(0);
     const u = wrap(mix(still.u, (face + 2) * L + end.x, q));
-    return { ...still, u, x: u % L, y: mix(start.y, end.y, q), flip: pitch + Math.PI,
-      cameraYaw: alignedYaw + .34 * Math.sin(q * Math.PI), stage: 'travel' };
+    return { ...still, u, x: u % L, y: mix(start.y, end.y, q), flip: pitch + Math.PI, stage: 'travel' };
   }
 
   function depositVelocity(p, speed, down) {
@@ -798,7 +799,11 @@
 
   function resumeOrbit() {
     if (auto) return;
-    orbitYaw = C.cleaningMode === 'turnover' ? angleDelta(cleaner.cameraYaw, yaw) : yaw;
+    orbitYaw = yaw;
+    if (C.cleaningMode === 'turnover') {
+      const delta = angleDelta(yaw, cleaner.cameraYaw);
+      orbitYaw = Math.abs(delta) < 1e-6 ? 0 : -((delta + TAU) % TAU);
+    }
     orbitStart = elapsed;
     auto = true;
   }
@@ -812,7 +817,8 @@
     if (auto) {
       const since = elapsed - orbitStart;
       if (C.cleaningMode === 'turnover') {
-        yaw = cleaner.cameraYaw + orbitYaw * (1 - ease(clamp(since / C.alignSeconds, 0, 1)));
+        const catchUpSeconds = Math.max(C.alignSeconds, -orbitYaw / .52);
+        yaw = cleaner.cameraYaw + orbitYaw * (1 - ease(clamp(since / catchUpSeconds, 0, 1)));
       } else {
         yaw = (orbitYaw + since * TAU / C.rotationPeriod) % TAU;
       }
