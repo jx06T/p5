@@ -1,0 +1,632 @@
+
+// 流行的形狀 v0.6
+// p5.js 1.x / 2.x
+
+(() => {
+  const S = 960;
+  const TAU = Math.PI * 2;
+
+  // =====================================
+  // 可自訂參數
+  // =====================================
+
+  const C = {
+    duration: 24,
+    startRate: 2.5,
+    endRate: 12,
+    grid: 5,
+
+    novelty: 0.95,
+    pressure: 2.6,
+    loss: 0.87,
+    minRes: 36,
+    printVariation: .35,
+    convergeBy: 'image',
+    paletteMode: 'varied',
+    baseColor: '#ba816b',
+    targetColor: '#337d87',
+    colorCurve: 1.35,
+    lateNovelty: .64,
+    toneCollapse: 0,
+    detailCollapse: 0,
+    detailDelay: 0,
+
+    overlap: 0.13,
+    jitter: 0.18,
+    scatter: .88,
+    sizeVariation: .42,
+    rotation: 12,
+    motion: 0.32
+  };
+
+  let rnd, ctx, paper, pc;
+  let slots, deck, pending, locked, finalGrid;
+  let time, next, paused;
+  let serial;
+
+  function rng(s) {
+    return () => {
+      s = (
+        Math.imul(s, 1664525) + 1013904223
+      ) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  const clamp = (x, a, b) =>
+    Math.max(a, Math.min(b, x));
+
+  const mix = (a, b, t) =>
+    a + (b - a) * t;
+
+  function cv(w) {
+    const c = document.createElement('canvas');
+    c.width = c.height = w;
+    return c;
+  }
+
+  function path(g, n, fn) {
+    g.beginPath();
+
+    for (let j = 0; j <= n; j++) {
+      const p = fn(j / n);
+
+      if (j) g.lineTo(...p);
+      else g.moveTo(...p);
+    }
+
+    g.stroke();
+  }
+
+  // =====================================
+  // 生成不同的原創作品
+  // =====================================
+
+  const between = (min, max) => mix(min, max, rnd());
+  const integer = (min, max) => Math.floor(between(min, max + 1));
+  let baseHue, targetInk, inkLight;
+
+  const lightness = (r, g, b) => (r * .2126 + g * .7152 + b * .0722) / 255;
+
+  function hexChannels(hex) {
+    const value = parseInt(hex.slice(1), 16);
+    return [16, 8, 0].map(shift => (value >> shift) & 255);
+  }
+
+  function getHue([red, green, blue]) {
+    const high = Math.max(red, green, blue);
+    const low = Math.min(red, green, blue);
+    const span = high - low;
+    if (!span) return 0;
+    const offset = high === red ? (green - blue) / span :
+      high === green ? 2 + (blue - red) / span : 4 + (red - green) / span;
+    return (offset + 6) % 6 * 60;
+  }
+
+  function original() {
+    const c = cv(240);
+    const g = c.getContext('2d');
+    const family = serial++;
+    const sampleHue = between(0, 360);
+    const accentOffset = (rnd() < .5 ? -1 : 1) * between(28, 185);
+    const restricted = C.paletteMode === 'restricted';
+    const hue = restricted ? baseHue + (sampleHue - 180) / 9 : sampleHue;
+    const accent = hue + accentOffset * (restricted ? .16 : 1);
+    const dark = rnd() < .55;
+    const paperLight = dark ? between(10, 25) : between(73, 88);
+    const bg = 'hsl(' + hue + ' 30% ' + paperLight + '%)';
+
+    const angle = between(0, TAU);
+    const dx = 135 * Math.cos(angle);
+    const dy = 135 * Math.sin(angle);
+    const wash = g.createLinearGradient(120 - dx, 120 - dy, 120 + dx, 120 + dy);
+    wash.addColorStop(0, bg);
+    wash.addColorStop(1, 'hsl(' + accent + ' 34% ' + (paperLight + (dark ? 9 : -12)) + '%)');
+    g.fillStyle = wash;
+    g.fillRect(0, 0, 240, 240);
+
+    // 版畫底紋的密度與方向獨立於上層構圖。
+    g.fillStyle = dark ? '#fff' : '#182126';
+    g.globalAlpha = between(.06, .2);
+    const grain = integer(90, 480);
+    const grainWidth = between(.55, 3.5);
+    for (let i = 0; i < grain; i++) {
+      g.fillRect(between(0, 240), between(0, 240), between(.4, grainWidth), between(.35, 1.6));
+    }
+
+    // 每幅獨立決定主圖、疊印位置、大小、方向與筆觸。
+    const layers = integer(1, 4);
+    const primary = integer(0, 3);
+    const axis = between(0, TAU);
+    for (let i = 0; i < layers; i++) {
+      const motif = (primary + (i === 0 ? 0 : integer(1, 3))) % 4;
+      const distance = i === 0 ? between(0, 38) : between(28, 104);
+      const direction = axis + between(-1.3, 1.3) + i * TAU / layers;
+      const scale = i === 0 ? between(.71, 1.38) : between(.35, .86);
+      const ink = (i % 2 === 0 ? accent : hue) + between(-22, 22);
+
+      g.save();
+      g.translate(120 + distance * Math.cos(direction), 120 + distance * Math.sin(direction));
+      g.rotate(between(0, TAU));
+      g.scale(scale, scale * between(.56, 1.35));
+      g.globalAlpha = i === 0 ? between(.72, .96) : between(.28, .69);
+      drawMotif(g, motif, ink, dark);
+      g.restore();
+    }
+
+    if (rnd() < .55) {
+      g.globalAlpha = between(.2, .55);
+      g.strokeStyle = dark ? '#f3ecdc' : '#29262c';
+      g.lineWidth = between(.6, 1.6);
+      const inset = between(6, 17);
+      g.strokeRect(inset, inset, 240 - inset * 2, 240 - inset * 2);
+    }
+    return { c, family, bg };
+  }
+
+  function tintPrint(art, amount, progress = 0) {
+    if (amount <= 0) return art;
+    const fade = clamp((progress - .42) / .58, 0, 1);
+    const late = fade * fade * (3 - 2 * fade);
+    const detail = C.detailCollapse * late;
+    const tone = C.toneCollapse * late;
+    const size = Math.min(art.c.width, Math.max(16, Math.round(240 * (1 - detail))));
+    const c = cv(size);
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(art.c, 0, 0, size, size);
+    const image = g.getImageData(0, 0, size, size);
+    const data = image.data;
+    const bands = Math.max(3, Math.round(20 * (1 - detail)));
+    for (let i = 0; i < data.length; i += 4) {
+      const light = lightness(data[i], data[i + 1], data[i + 2]);
+      const simplified = detail > 0 ? Math.round(light * bands) / bands : light;
+      const shade = mix(simplified, inkLight + (simplified - .5) * .105, tone);
+      for (let channel = 0; channel < 3; channel++) {
+        const ink = targetInk[channel];
+        // Anchor the ink at its own luminance so successive tinting keeps tonal detail.
+        const toned = shade < inkLight ? ink * shade / inkLight :
+          mix(ink, 255, (shade - inkLight) / (1 - inkLight));
+        data[i + channel] = mix(data[i + channel], toned, amount);
+      }
+    }
+    g.putImageData(image, 0, 0);
+    return { ...art, c, flat: detail > .58 };
+  }
+
+  function drawMotif(g, motif, hue, dark) {
+    const phase = between(0, TAU);
+    const lines = integer(12, 36);
+    const frequency = between(1.5, 4.5);
+    const warp = between(.06, .31);
+    const twist = between(-2, 2);
+    const lobes = integer(3, 11);
+    const width = between(.45, 1.7);
+    const interval = integer(3, 8);
+    for (let k = 0; k < lines; k++) {
+      const p = k / (lines - 1);
+      const emphasis = k % interval === 0;
+      const light = dark ? mix(46, 82, p) : mix(29, 58, p);
+      g.strokeStyle = 'hsl(' + (hue + twist * p * 38) + ' ' +
+        (emphasis ? 78 : 55) + '% ' + (light + (emphasis ? 8 : 0)) + '%)';
+      g.lineWidth = width * (emphasis ? 1.45 : .76);
+
+      if (motif === 0) {
+        const y = mix(-99, 99, p ** 1.2);
+        path(g, 82, t => {
+          const x = mix(-116, 116, t);
+          return [x, y + 90 * warp * Math.sin(t * TAU * frequency + phase + p * twist) +
+            6 * Math.sin(x * .077 - p * 5)];
+        });
+      } else if (motif === 1) {
+        const radius = mix(4, 112, p ** 1.17);
+        path(g, 124, t => {
+          const a = t * TAU;
+          const r = radius * (1 + warp * Math.sin(a * lobes + phase + p * twist) +
+            warp * .43 * Math.cos(a * (lobes + 3) - p * 3));
+          return [r * Math.cos(a) + 28 * p * twist, r * Math.sin(a)];
+        });
+      } else if (motif === 2) {
+        const radius = mix(6, 112, p);
+        path(g, lobes, t => {
+          const a = t * TAU + p * twist * 1.4 + phase;
+          return [radius * Math.cos(a) + 38 * warp * p, radius * Math.sin(a)];
+        });
+      } else {
+        path(g, 140, t => {
+          const a = t * TAU * frequency + p * TAU + phase;
+          const r = mix(5, 112, t ** (1 + warp)) * (1 + warp * .62 * Math.sin(a * 3));
+          return [r * Math.cos(a + twist * t * t), r * Math.sin(a)];
+        });
+      }
+    }
+  }
+
+  // =====================================
+  // 從既有作品進行再製
+  // =====================================
+
+  function copyArt(p, variation = 0, progress = 1) {
+
+    const wear = clamp((progress - C.detailDelay) / (1 - C.detailDelay), 0, 1);
+    const retention = C.detailDelay ? mix(1, C.loss, wear) : C.loss;
+    const floor = C.detailDelay ? Math.round(mix(220, C.minRes, wear)) : C.minRes;
+    const n = Math.min(p.c.width, Math.max(floor, Math.round(p.c.width * retention)));
+
+    const c = cv(n);
+    const g = c.getContext('2d');
+
+    g.fillStyle = p.bg;
+    g.fillRect(0, 0, n, n);
+
+    g.imageSmoothingEnabled = true;
+
+    // 直接使用上一張作品
+    // 不重新讀取最初的向量圖形
+    if (variation > 0) {
+      const edge = n * .065 * variation;
+      const x = between(-edge, edge);
+      const y = between(-edge, edge);
+      g.drawImage(p.c, x, y, n, n);
+      g.globalAlpha = .14 * variation;
+      g.fillRect(0, 0, n, n);
+    } else {
+      g.drawImage(p.c, 0, 0, n, n);
+    }
+
+    return {
+      c,
+      family: p.family,
+      bg: p.bg
+    };
+  }
+
+  // =====================================
+  // 隨機決定覆蓋位置
+  // =====================================
+
+  function shuffle() {
+
+    deck = Array.from(
+      { length: C.grid * C.grid },
+      (_, i) => i
+    );
+
+    for (let i = deck.length - 1; i > 0; i--) {
+
+      const j = Math.floor(rnd() * (i + 1));
+
+      [deck[i], deck[j]] =
+        [deck[j], deck[i]];
+    }
+  }
+
+  // =====================================
+  // 決定下一張作品
+  // =====================================
+
+  function choose(u) {
+
+    // 最後只產出完全相同的圖案
+    if (locked) return locked;
+
+    const available = slots.filter(Boolean);
+
+    if (!available.length) {
+      const first = original();
+      if (u < 1 || C.convergeBy === 'color') return first;
+      locked = tintPrint(copyArt(first), C.convergeBy === 'both' ? 1 : 0);
+      return locked;
+    }
+
+    // 計算每個作品家族的流行程度
+    const counts = new Map();
+
+    for (const p of available) {
+      counts.set(
+        p.family,
+        (counts.get(p.family) || 0) + 1
+      );
+    }
+
+    // 找出目前最流行的作品
+    let winner = available[0];
+
+    for (const p of available) {
+
+      if (
+        counts.get(p.family) >
+        counts.get(winner.family)
+      ) {
+        winner = p;
+      }
+    }
+
+    // 進入完全同質化階段
+    if (u >= 1 && C.convergeBy !== 'color') {
+      locked = tintPrint(copyArt(winner), C.convergeBy === 'both' ? 1 : 0);
+      return locked;
+    }
+
+    // 原創機率逐漸減少
+    const originalChance = C.convergeBy === 'color'
+      ? mix(C.novelty, C.lateNovelty, u)
+      : C.novelty * (1 - u) ** 2;
+
+    if (rnd() < originalChance) {
+      return original();
+    }
+
+    // 人氣回饋：
+    // 越常出現的作品越容易再次被複製
+    const pressure = C.pressure * u * (C.convergeBy === 'color' ? 1 - u : 1);
+    const weights = available.map(p => counts.get(p.family) ** pressure);
+
+    let v = rnd() * weights.reduce(
+      (a, b) => a + b, 0
+    );
+
+    let i = 0;
+
+    while (
+      i < weights.length - 1 &&
+      (v -= weights[i]) > 0
+    ) {
+      i++;
+    }
+
+    return copyArt(available[i], C.printVariation * (1 - u), u);
+  }
+
+  // =====================================
+  // 產出並貼入新作品
+  // =====================================
+
+  function spawn(u) {
+
+    // 進入末期時重新排一輪，讓每個格位都在這一輪被覆蓋。
+    if (!deck.length || (u >= 1 && !finalGrid)) shuffle();
+    finalGrid ||= u >= 1;
+
+    const id = deck.pop();
+    const source = choose(u);
+    const art = !locked && C.convergeBy !== 'image' ? tintPrint(source, u ** C.colorCurve, u) : source;
+    const cell = S / C.grid;
+
+    // 越到後期越規則
+    const j = C.jitter * (1 - u) * cell;
+
+    const a = C.rotation * (1 - u) * Math.PI / 180;
+    const scatter = C.scatter * (1 - u * u);
+    const scale = 1 + between(-C.sizeVariation, C.sizeVariation) * (1 - u);
+    const size = cell * (1 + C.overlap * (1 - u)) * scale;
+    const margin = Math.min(S / 4, size * .28);
+    const gridX = (id % C.grid + .5) * cell;
+    const gridY = (Math.floor(id / C.grid) + .5) * cell;
+
+    const p = {
+      art,
+
+      x: mix(gridX + between(-j, j), between(margin, S - margin), scatter),
+      y: mix(gridY + between(-j, j), between(margin, S - margin), scatter),
+      a: between(-a, a),
+      size,
+
+      born: time,
+
+      dx: (rnd() * 2 - 1) * cell * .5,
+      dy: (rnd() * 2 - 1) * cell * .5
+    };
+
+    slots[id] = art;
+
+    pending.push(p);
+  }
+
+  // =====================================
+  // 貼紙動畫
+  // =====================================
+
+  function stamp(g, p, f) {
+
+    const e = 1 - (1 - f) ** 3;
+    const z = mix(.72, 1, e);
+
+    const s = p.size * z;
+
+    g.save();
+
+    g.translate(
+      p.x + p.dx * (1 - e),
+      p.y + p.dy * (1 - e)
+    );
+
+    g.rotate(p.a);
+
+    g.globalAlpha = mix(.12, 1, e);
+
+    if (f < 1) {
+      g.shadowColor = '#0009';
+      g.shadowBlur = 12;
+      g.shadowOffsetY = 5;
+    }
+
+    g.imageSmoothingEnabled = !p.art.flat;
+
+    g.drawImage(
+      p.art.c,
+      -s / 2,
+      -s / 2,
+      s,
+      s
+    );
+
+    g.restore();
+  }
+
+  // =====================================
+  // 初始化與重播
+  // =====================================
+
+  function reset(seed) {
+    rnd = rng(seed);
+
+    serial = 0;
+
+    slots = Array(C.grid * C.grid).fill(null);
+
+    deck = [];
+    pending = [];
+    locked = null;
+    finalGrid = false;
+    baseHue = getHue(hexChannels(C.baseColor));
+    targetInk = hexChannels(C.targetColor);
+    inkLight = clamp(lightness(...targetInk), .05, .95);
+
+    time = 0;
+    next = 0;
+    paused = false;
+
+    pc.fillStyle = '#182126';
+    pc.fillRect(0, 0, S, S);
+  }
+
+  function render() {
+
+    ctx.drawImage(paper, 0, 0);
+
+    for (const p of pending) {
+
+      stamp(
+        ctx,
+        p,
+        clamp(
+          (time - p.born) / C.motion,
+          0,
+          1
+        )
+      );
+    }
+  }
+
+  function finish() {
+
+    time = Math.max(time, C.duration);
+
+    while (pending.length) {
+      stamp(pc, pending.shift(), 1);
+    }
+
+    next = time;
+
+    if (finalGrid) shuffle();
+
+    for (let i = 0; i < slots.length; i++) {
+      spawn(1);
+      stamp(pc, pending.shift(), 1);
+    }
+
+    render();
+    P5Hub.pause(true);
+  }
+
+  const groups = {
+    '節奏': [
+      ['duration', '同質化時間（秒）', 4, 120, 1],
+      ['startRate', '初期產出（張／秒）', .2, 20, .1],
+      ['endRate', '末期產出（張／秒）', .2, 40, .1],
+      ['motion', '貼入時間（秒）', .08, 1, .02]
+    ],
+    '拼貼': [
+      ['grid', '每邊格數', 3, 12, 1],
+      ['overlap', '初期重疊比例', 0, .7, .01],
+      ['jitter', '格內偏移比例', 0, .5, .01],
+      ['scatter', '自由落點強度', 0, 1, .01],
+      ['sizeVariation', '初期尺寸差異', 0, .7, .01],
+      ['rotation', '初期旋轉角度（°）', 0, 45, 1]
+    ],
+    '多樣性與衰減': [
+      ['novelty', '初期原創機率', 0, 1, .05],
+      ['pressure', '流行回饋強度', 0, 6, .1],
+      ['loss', '解析度保留比例', .4, 1, .01],
+      ['minRes', '最低解析度（px）', 12, 240, 1],
+      ['printVariation', '再製微差強度', 0, 1, .01]
+    ],
+    '風格收斂': [
+      ['convergeBy', '統一的元素', [['image', '圖樣'], ['color', '色彩'], ['both', '圖樣與色彩']]],
+      ['paletteMode', '初期色域', [['varied', '多色'], ['restricted', '同色系']]],
+      ['baseColor', '同色系基準'],
+      ['targetColor', '末期目標墨色'],
+      ['colorCurve', '色彩收斂曲線', .35, 4, .05],
+      ['lateNovelty', '色彩模式末期原創率', .15, 1, .05],
+      ['toneCollapse', '末期深淺統一強度', 0, 1, .01],
+      ['detailCollapse', '末期細節簡化強度', 0, 1, .01],
+      ['detailDelay', '前期保留細節比例', 0, .8, .02]
+    ]
+  };
+
+  // =====================================
+  // p5.js
+  // =====================================
+
+  window.setup = () => {
+
+    const canvas = createCanvas(S, S).elt;
+
+    pixelDensity(1);
+    frameRate(60);
+
+    ctx = drawingContext;
+
+    paper = cv(S);
+    pc = paper.getContext('2d');
+
+    P5Hub.mount({
+      canvas, settings: C, groups, reset,
+      integers: ['grid', 'minRes'],
+      setPaused: value => { paused = value; },
+      actions: [{ id: 'finish', label: '最終畫面', run: finish }]
+    });
+  };
+
+  window.draw = () => {
+
+    if (!paused) {
+
+      time += Math.min(deltaTime, 100) / 1000;
+
+      const u = clamp(time / C.duration, 0, 1);
+
+      const rate = mix(
+        C.startRate,
+        C.endRate,
+        u * u
+      );
+
+      let n = 0;
+
+      // 不斷產出新的作品
+      while (time >= next && n++ < 30) {
+
+        spawn(u);
+
+        next += 1 / rate;
+      }
+
+      // 已完成動畫的作品永久覆蓋舊畫面
+      while (
+        pending.length &&
+        time - pending[0].born >= C.motion
+      ) {
+
+        stamp(pc, pending.shift(), 1);
+      }
+    }
+
+    render();
+
+    const families = new Set(slots.filter(Boolean).map(p => p.family)).size;
+    P5Hub.report(
+      `作品家族 ${families} ｜ ${time.toFixed(1)} 秒 ｜ ${locked ? '已鎖定圖像' : finalGrid ? '色盤已收斂' : '演化中'}`
+    );
+  };
+})();

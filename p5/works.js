@@ -1,0 +1,26 @@
+'use strict';
+
+window.P5HubWorks = [
+  { id: 'tree-shadow', title: '樹影', group: '樹影', file: '../works/tree-shadow/ss.js' },
+  { id: 'cherry-blossom', title: '櫻花樹', group: '櫻花樹', file: '../works/cherry-blossom/sketch.js' },
+  { id: 'shape-of-popularity', title: '01 流行的形狀', group: '生成藝術', file: '../works/generative-art/01_ShapeOfPopularity.js' },
+  { id: 'scale-of-time', title: '02 時間的尺度', group: '生成藝術', file: '../works/generative-art/02_ScaleOfTime.js' },
+  { id: 'one-centimeter', title: '03 一公分的海平', group: '生成藝術', file: '../works/generative-art/03_OneCentimeter.js' },
+  { id: 'nowhere-away', title: '04 沒有消失', group: '生成藝術', file: '../works/generative-art/04_NowhereAway.js' },
+  { id: 'nowhere-away-globe', title: '04 沒有消失 · 地球版', group: '生成藝術', variant: 'globe',
+    file: '../works/generative-art/04_NowhereAway.js', dependencies: ['../works/generative-art/04_GlobeRenderer.js'] }
+];
+
+window.P5HubKey = event => {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+      event.target.closest?.('input,select,textarea,[contenteditable]')) return null;
+  const key = event.key.toLowerCase();
+  if (key === ' ' && event.target.closest?.('button,summary,a')) return null;
+  if (event.repeat && !['+', '=', '-', 'arrowleft', 'arrowright'].includes(key)) return null;
+  return {
+    ' ': 'pause', s: 'screenshot', h: 'present', escape: 'escape', r: 'new-seed',
+    '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', '0': 'fit',
+    f: 'finish', t: 'trace', p: 'palette', '1': 'front', '2': 'back', '3': 'auto',
+    arrowleft: 'step-back', arrowright: 'step-forward'
+  }[key] || null;
+};

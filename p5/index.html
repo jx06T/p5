@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="works.js" defer></script>
+  <script src="../works/generative-art/presets.js" defer></script>
+  <script src="hub.js" defer></script>
+  <title>p5.js Hub</title>
+</head>
+<body>
+  <main class="workspace">
+    <header class="toolbar">
+      <select id="work" aria-label="選擇作品"></select>
+      <div class="toolbar-group" aria-label="播放與截圖">
+        <button id="pause" type="button" disabled title="Space">暫停</button>
+        <button id="screenshot" type="button" disabled title="S">截圖</button>
+        <button id="parameters" type="button" aria-controls="panel" aria-expanded="true">參數</button>
+        <button id="present" type="button" title="H 或 Esc 離開，觸控可連點兩下">展示</button>
+      </div>
+      <div class="toolbar-group" aria-label="畫布預覽">
+        <button id="zoom-out" type="button" aria-label="縮小畫布">−</button>
+        <label class="zoom-input"><input id="zoom" type="number" min="20" max="500" step="any" value="100" aria-label="預覽百分比，相對適合視窗"><span>%</span></label>
+        <button id="zoom-in" type="button" aria-label="放大畫布">＋</button>
+        <button id="fit" type="button" title="0">適合視窗</button>
+        <button id="pan" type="button" aria-pressed="false" title="開啟後拖曳移動預覽">平移</button>
+      </div>
+    </header>
+    <section class="body">
+      <iframe id="viewer" title="作品預覽"></iframe>
+      <aside id="panel" aria-label="作品參數">
+        <div class="panel-top">
+          <div class="panel-heading">
+            <h1 id="work-title"></h1>
+            <button id="preset-toggle" type="button" aria-controls="presets" aria-expanded="false" hidden>參數預設</button>
+          </div>
+          <output id="status" aria-live="off">載入作品中…</output>
+        </div>
+        <div id="actions" class="actions"></div>
+        <div id="progress-wrap" hidden>
+          <label for="progress">播放進度</label>
+          <input id="progress" type="range" min="0" max="1000" value="0">
+        </div>
+        <form id="settings" novalidate hidden>
+          <div class="seed-row">
+            <label for="seed">種子</label>
+            <input id="seed" name="seed" type="number" min="0" max="4294967295" step="1">
+          </div>
+          <div class="pagination">
+            <select id="category" aria-label="參數分類"></select>
+            <button id="prev" type="button" aria-label="上一頁">‹</button>
+            <span id="page"></span>
+            <button id="next" type="button" aria-label="下一頁">›</button>
+          </div>
+          <div id="fields"></div>
+          <div class="actions">
+            <button class="primary" type="submit">套用／重播</button>
+            <button id="new-seed" type="button" title="R">新種子</button>
+            <button id="defaults" type="button">恢復預設</button>
+          </div>
+        </form>
+        <form id="presets" hidden>
+          <div id="preset-list" aria-label="參數預設清單"></div>
+          <div class="preset-status">
+            <p id="preset-feedback" role="status">點選預設即可重播。</p>
+            <div id="preset-pages" class="preset-pages" aria-label="預設分頁" hidden>
+              <button id="preset-prev" type="button" aria-label="上一頁預設">‹</button>
+              <span id="preset-page-number"></span>
+              <button id="preset-next" type="button" aria-label="下一頁預設">›</button>
+            </div>
+          </div>
+          <div class="preset-row">
+            <input id="preset-name" type="text" aria-label="預設名稱" placeholder="預設名稱" maxlength="60" required>
+            <button id="preset-save" class="primary" type="submit">儲存目前設定</button>
+          </div>
+        </form>
+        <p id="notice" role="status"></p>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,1046 @@
+
+// 沒有消失 v0.9 — 跨面行走、四面沉積及垂直翻轉
+// p5.js 1.x / 2.x，無額外套件
+
+(() => {
+
+  const S = 960;
+  const L = 480;
+  const H = L / 2;
+  const LOOP = 4 * L;
+  const TAU = Math.PI * 2;
+  const CAMERA_DISTANCE = 1500;
+  const FRONT_YAW = .20;
+  const isGlobe = P5Hub.variant === 'globe';
+
+  const DT = 1 / 60;
+  const CELL = 24;
+  const NX = Math.ceil(LOOP / CELL);
+  const NY = Math.ceil(L / CELL);
+
+  // =====================================
+  // 可自訂參數
+  // =====================================
+
+  const C = {
+
+    // 碎片
+    count: 760,
+    minSize: 4,
+    maxSize: 9,
+    frontShare: 85,
+    shardShape: 'mixed',
+    shardPalette: 'classic',
+
+    // 清理者
+    sweepTime: 1.25,
+    returnTime: .65,
+    returnNudge: .55,
+    sweepWidth: 112,
+    ballRadius: 32,
+    discRadius: 10,
+    pushSpeed: 440,
+    lanes: 5,
+    cleaningMode: 'front',
+    cycleSeconds: 18,
+    travelSeconds: 2.8,
+    flipSeconds: 4,
+    flipGather: 2.2,
+    flipRecovery: 3.5,
+
+    // 物理與回流
+    returnShare: 27,
+    returnSpeed: 38,
+    transferSpeed: 95,
+    gravity: 55,
+    deposition: 'floor',
+    depositHeight: .67,
+    depositSpread: .24,
+    sideRetention: 0,
+    collisionPasses: 4,
+
+    // 鏡頭
+    rotationPeriod: 24,
+    tilt: -16,
+    zoom: 1.10,
+    autoRotate: true,
+
+    // 配色
+    bg: isGlobe ? '#101923' : '#1c2529',
+    face: isGlobe ? '#286077' : '#e5dfcf',
+    person: isGlobe ? '#f4e9c9' : '#203e49',
+    planetLand: '#94ae84',
+    planetHalo: '#639aae'
+  };
+
+  const PAL = [
+    '#9f493a',
+    '#d99c5b',
+    '#d2b66f',
+    '#3b6b70',
+    '#748d82',
+    '#56637f',
+    '#b37362',
+    '#263f49'
+  ];
+
+  const palettes = {
+    classic: PAL,
+    signal: ['#fbba57', '#f13d43', '#ffedcb', '#fee276', '#8dbab5', '#9e2a57'],
+    mineral: ['#c4d5d2', '#537d84', '#a78d62', '#f1dd9b', '#486689', '#c67a60'],
+    carbon: ['#201f26', '#575057', '#9e8f80', '#c29456', '#eecc8a', '#613b46'],
+    plastic: ['#ed5d76', '#6bc7a7', '#e9bb4e', '#9696ed', '#f29d6d', '#f4e5de']
+  };
+
+  let ctx, canvas;
+  let P = [];
+
+  let elapsed = 0;
+  let acc = 0;
+  let paused = false;
+
+  let yaw = FRONT_YAW;
+  let orbitYaw = FRONT_YAW;
+  let orbitStart = 0;
+  let auto = true;
+
+  let cleaner, globeRenderer;
+  let cleaningFace = 0;
+
+  const clamp = (x, a, b) =>
+    Math.max(a, Math.min(b, x));
+
+  const mix = (a, b, t) =>
+    a + (b - a) * t;
+
+  const ease = t =>
+    t * t * (3 - 2 * t);
+
+  // 四個側面相連
+  const wrap = x =>
+    ((x % LOOP) + LOOP) % LOOP;
+
+  const diff = (a, b) =>
+    ((b - a + LOOP * 1.5) % LOOP) - LOOP / 2;
+
+  function rng(s) {
+    return () => {
+      s = (
+        Math.imul(s, 1664525) + 1013904223
+      ) >>> 0;
+
+      return s / 4294967296;
+    };
+  }
+
+  // =====================================
+  // 隨機生成碎片
+  // =====================================
+
+  function reset(seed) {
+    const r = rng(seed);
+    const colors = palettes[C.shardPalette];
+    if (isGlobe) globeRenderer.reset(seed, C);
+
+    P = [];
+    elapsed = acc = 0;
+    paused = false;
+
+    auto = C.autoRotate;
+    yaw = orbitYaw = FRONT_YAW;
+    orbitStart = 0;
+    cleaningFace = 0;
+
+    for (let i = 0; i < C.count; i++) {
+
+      const f = r() < C.frontShare / 100
+        ? 0
+        : 1 + Math.floor(r() * 3);
+
+      const rad = mix(
+        C.minSize,
+        C.maxSize,
+        r()
+      );
+
+      P.push({
+
+        u: f * L + mix(rad, L - rad, r()),
+        v: mix(rad, L - rad, r()),
+
+        vx: 0,
+        vy: 0,
+
+        r: rad,
+        a: r() * TAU,
+
+        spin: (r() - .5) * 5,
+
+        color: colors[
+          Math.floor(r() * colors.length)
+        ],
+
+        kind: Math.floor(r() * 4),
+        parking: ((Math.imul(i + 1, 2246822519) ^ seed) >>> 0) / 4294967296,
+        layer: ((Math.imul(i + 1, 2654435761) ^ seed) >>> 0) / 4294967296,
+
+        returning:
+          r() < C.returnShare / 100
+      });
+    }
+
+    cleaner = cleanerRoute(0);
+
+    // 初始碰撞修正
+    for (let i = 0; i < 12; i++) {
+      collide();
+    }
+  }
+
+  // =====================================
+  // 清理者的循環運動
+  // =====================================
+
+  function worker(t) {
+
+    const cycle =
+      C.sweepTime + C.returnTime;
+
+    const k = Math.floor(t / cycle);
+    const local = t - k * cycle;
+
+    // 左右交替掃動
+    const dir = k % 2 === 0 ? 1 : -1;
+
+    const lane =
+      Math.floor(k / 2) % C.lanes;
+
+    const nextLane =
+      (lane + 1) % C.lanes;
+
+    const row = i =>
+      C.lanes === 1
+        ? H
+        : mix(42, L - 42, i / (C.lanes - 1));
+
+    const active = local < C.sweepTime;
+
+    const q = active
+      ? local / C.sweepTime
+      : (local - C.sweepTime) / C.returnTime;
+
+    const reach = active
+      ? ease(q)
+      : 1 - ease(q);
+
+    const y = active || dir === 1
+      ? row(lane)
+      : mix(
+          row(lane),
+          row(nextLane),
+          ease(q)
+        );
+
+    const x = H + dir * reach * (H - C.ballRadius);
+
+    return { x, y, dir, active };
+  }
+
+  function cleanerRoute(t) {
+    if (C.cleaningMode === 'front') {
+      const disc = worker(t);
+      return { ...disc, u: disc.x, face: 0, flip: 0 };
+    }
+    const swap = C.cleaningMode === 'alternate';
+    const transition = swap ? C.travelSeconds : C.flipSeconds;
+    const period = C.cycleSeconds + transition;
+    const cycle = Math.floor(t / period);
+    const age = t - cycle * period;
+    const face = swap ? cycle % 2 * 2 : 0;
+    if (age < C.cycleSeconds) {
+      const disc = worker(age);
+      const gather = !swap && cycle > 0 ? 1 - ease(clamp(age / C.flipRecovery, 0, 1)) : 0;
+      return { ...disc, u: face * L + disc.x, face, flip: 0, gather };
+    }
+    const start = worker(C.cycleSeconds);
+    const end = worker(0);
+    const q = ease(clamp((age - C.cycleSeconds) / transition, 0, 1));
+    const u = wrap(mix(face * L + start.x, (face + (swap ? 2 : 0)) * L + end.x, q));
+    return {
+      u, x: u % L, y: mix(start.y, end.y, q), face,
+      active: false, transition: true,
+      flip: swap ? 0 : TAU * q,
+      gather: swap ? 0 : q
+    };
+  }
+
+  function depositVelocity(p, speed) {
+    if (C.deposition === 'floor') return speed;
+    const height = clamp(C.depositHeight + (p.layer - .5) * C.depositSpread, .15, .92);
+    return clamp((height * L - p.v) * .92, -speed, speed);
+  }
+
+  // =====================================
+  // 立方體表面邊界
+  // =====================================
+
+  function walls(p) {
+
+    // 水平方向可以跨越不同面
+    p.u = wrap(p.u);
+
+    // 垂直方向不能離開立方體
+    p.v = clamp(
+      p.v,
+      p.r,
+      L - p.r
+    );
+  }
+
+  // =====================================
+  // 碎片碰撞
+  // Spatial Hash 空間分割
+  // =====================================
+
+  function collide() {
+
+    const bins = Array.from(
+      { length: NX * NY },
+      () => []
+    );
+
+    for (let i = 0; i < P.length; i++) {
+
+      const p = P[i];
+
+      const x = Math.floor(p.u / CELL);
+
+      const y = Math.min(
+        NY - 1,
+        Math.floor(p.v / CELL)
+      );
+
+      bins[y * NX + x].push(i);
+    }
+
+    for (let i = 0; i < P.length; i++) {
+
+      const a = P[i];
+
+      const x = Math.floor(a.u / CELL);
+
+      const y = Math.min(
+        NY - 1,
+        Math.floor(a.v / CELL)
+      );
+
+      const reach =
+        Math.ceil(2 * C.maxSize / CELL);
+
+      for (
+        let dy = -reach;
+        dy <= reach;
+        dy++
+      ) {
+
+        for (
+          let dx = -reach;
+          dx <= reach;
+          dx++
+        ) {
+
+          const yy = y + dy;
+
+          if (yy < 0 || yy >= NY) continue;
+
+          const xx =
+            (x + dx + NX) % NX;
+
+          for (const j of bins[yy * NX + xx]) {
+
+            if (j <= i) continue;
+
+            const b = P[j];
+
+            let vx = diff(a.u, b.u);
+            let vy = b.v - a.v;
+
+            const limit = a.r + b.r;
+            const d2 = vx * vx + vy * vy;
+
+            if (d2 >= limit * limit) {
+              continue;
+            }
+
+            let d = Math.sqrt(d2);
+
+            if (d < .00001) {
+              vx = .001;
+              vy = 0;
+              d = .001;
+            }
+
+            const nx = vx / d;
+            const ny = vy / d;
+
+            const m = (limit - d) * .5;
+
+            // 碰撞位置修正
+            a.u -= nx * m;
+            a.v -= ny * m;
+
+            b.u += nx * m;
+            b.v += ny * m;
+
+            const closing =
+
+              (b.vx - a.vx) * nx +
+
+              (b.vy - a.vy) * ny;
+
+            // 碰撞速度修正
+            if (closing < 0) {
+
+              const impulse = -closing * .56;
+
+              a.vx -= nx * impulse;
+              a.vy -= ny * impulse;
+
+              b.vx += nx * impulse;
+              b.vy += ny * impulse;
+            }
+
+            walls(a);
+            walls(b);
+          }
+        }
+      }
+    }
+  }
+
+  // =====================================
+  // 核心物理運算
+  // =====================================
+
+  function nudgeOnReturn(p, disc, moveX, moveY, limit) {
+    const dx = p.u - cleaningFace * L - disc.x;
+    const dy = p.v - disc.y;
+    if (dx * moveX + dy * moveY <= 0) return;
+
+    const contact = C.discRadius + p.r;
+    const distanceSquared = dx * dx + dy * dy;
+    if (distanceSquared >= contact * contact) return;
+
+    const distance = Math.sqrt(distanceSquared);
+    // 讓碎片沿圓盤邊緣讓位，保留原本的速度。
+    const fraction = Math.min(contact - distance, limit) / distance;
+    p.u += dx * fraction;
+    p.v += dy * fraction;
+  }
+
+  function physics() {
+
+    const previous = cleaner;
+    const previousFace = cleaningFace;
+    elapsed += DT;
+
+    cleaner = cleanerRoute(elapsed);
+    cleaningFace = cleaner.face;
+
+    const w = cleaner;
+    const pushX = w.x + w.dir * C.ballRadius * .36;
+    const moveX = w.x - previous.x;
+    const moveY = w.y - previous.y;
+    const returning = !w.active && !w.transition && !previous.transition && previousFace === cleaningFace;
+    const returnLimit = returning ? C.returnNudge * Math.hypot(moveX, moveY) : 0;
+
+    for (const p of P) {
+
+      const f = Math.floor(p.u / L);
+      const x = p.u - f * L;
+      const role = (f - cleaningFace + 4) % 4;
+
+      let tx = 0;
+      let ty = 0;
+      let follow = 2.6;
+
+      // ---------------------------------
+      // 正面：清理與回流
+      // ---------------------------------
+
+      if (role === 0) {
+
+        // 碎片慢慢向中央回流
+        tx = (H - x) * .14;
+        ty = (H - p.v) * .018;
+
+        if (w.active) {
+
+          const dx = x - pushX;
+          const dy = p.v - w.y;
+          const reachX = C.ballRadius + p.r;
+          const reachY = C.sweepWidth / 2 + p.r;
+          const q = (dx / reachX) ** 2 + (dy / reachY) ** 2;
+
+          // 清理圓盤向外移動時，近處碎片沿掃動方向被推開。
+          if (q < 1) {
+            follow = 9;
+            const force =
+              .45 + .55 * (1 - q);
+
+            tx =
+              w.dir *
+              C.pushSpeed *
+              force;
+
+            ty = dy * 1.35;
+          }
+        }
+
+      // ---------------------------------
+      // 左右側面：轉移與回流
+      // ---------------------------------
+
+      } else if (role === 1 || role === 3) {
+
+        const side = role === 1 ? 1 : -1;
+
+        tx = side * (
+          p.returning
+            ? -C.returnSpeed
+            : C.transferSpeed
+        );
+
+        if (!p.returning && p.parking < C.sideRetention) {
+          tx = clamp((H - x) * .53, -C.transferSpeed, C.transferSpeed);
+          ty = depositVelocity(p, C.gravity * .58);
+        } else {
+          ty = depositVelocity(p, C.gravity * .42);
+        }
+
+      // ---------------------------------
+      // 背面：逐漸堆積
+      // ---------------------------------
+
+      } else {
+
+        tx = p.returning
+
+          ? (
+              x < H
+                ? -C.returnSpeed
+                : C.returnSpeed
+            )
+
+          : clamp(
+              (H - x) * .85,
+              -C.transferSpeed,
+              C.transferSpeed
+            );
+
+        ty = depositVelocity(p, C.gravity);
+      }
+
+      if (w.flip || w.gather) {
+        ty = mix(ty * Math.cos(w.flip), (H - p.v) * C.flipGather, w.gather);
+      }
+
+      // 平滑調整速度
+      const a =
+        1 - Math.exp(-follow * DT);
+
+      p.vx = mix(p.vx, tx, a);
+      p.vy = mix(p.vy, ty, a);
+
+      p.u += p.vx * DT;
+      p.v += p.vy * DT;
+
+      if (returnLimit > 0 && role === 0 && p.u >= f * L && p.u < (f + 1) * L) {
+        nudgeOnReturn(p, w, moveX, moveY, returnLimit);
+      }
+      walls(p);
+
+      // 碎片滾動與旋轉
+      p.a +=
+
+        p.spin * DT *
+
+        Math.min(
+          1,
+          Math.hypot(p.vx, p.vy) / 65
+        );
+    }
+
+    // 碰撞迭代
+    for (
+      let i = 0;
+      i < C.collisionPasses;
+      i++
+    ) {
+      collide();
+    }
+  }
+
+  // =====================================
+  // 立方體表面座標 → 3D 座標
+  // =====================================
+
+  function xyz(f, x, y) {
+
+    x -= H;
+    y -= H;
+
+    // 正面
+    if (f === 0) return [x, y, H];
+
+    // 右面
+    if (f === 1) return [H, y, -x];
+
+    // 背面
+    if (f === 2) return [-x, y, -H];
+
+    // 左面
+    if (f === 3) return [-H, y, x];
+
+    // 頂面及底面
+    return [
+      x,
+      f === 4 ? -H : H,
+      y
+    ];
+  }
+
+  let cy, sy, ct, st;
+
+  function rotate3(p) {
+
+    const [x, y, z] = p;
+
+    const a = cy * x + sy * z;
+
+    const b = -sy * x + cy * z;
+
+    return [
+      a,
+      ct * y - st * b,
+      st * y + ct * b
+    ];
+  }
+
+  // 3D 透視投影
+  const perspective = z => C.zoom * CAMERA_DISTANCE / (CAMERA_DISTANCE - z);
+
+  function project(p) {
+    const [x, y, z] = rotate3(p);
+    const k = perspective(z);
+    return [S / 2 + x * k, S / 2 + y * k];
+  }
+
+  const pt = (f, x, y) =>
+    project(xyz(f, x, y));
+
+  function polygon(points) {
+
+    ctx.beginPath();
+
+    points.forEach((p, i) =>
+      i
+        ? ctx.lineTo(...p)
+        : ctx.moveTo(...p)
+    );
+
+    ctx.closePath();
+  }
+
+  function facePoly(f) {
+
+    return [
+
+      [0, 0],
+      [L, 0],
+      [L, L],
+      [0, L]
+
+    ].map(([x, y]) => pt(f, x, y));
+  }
+
+  function line(f, a, b, w, color) {
+
+    ctx.beginPath();
+
+    ctx.moveTo(...pt(f, ...a));
+    ctx.lineTo(...pt(f, ...b));
+
+    ctx.lineWidth = w * C.zoom;
+
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+
+    ctx.stroke();
+  }
+
+  function disc(f, x, y, r, color) {
+
+    const segments = 32;
+    polygon(
+
+      Array.from(
+        { length: segments },
+        (_, i) => pt(
+          f,
+          x + r * Math.cos(i * TAU / segments),
+          y + r * Math.sin(i * TAU / segments)
+        )
+      )
+    );
+
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // =====================================
+  // 繪製幾何碎片
+  // =====================================
+
+  function fragmentOffsets(p) {
+    if (C.shardShape === 'paper') {
+      const cos = Math.cos(p.a);
+      const sin = Math.sin(p.a);
+      return [[-.92, -.4], [.68, -.52], [.91, .35], [-.57, .54]].map(([x, y]) =>
+        [p.r * (x * cos - y * sin), p.r * (x * sin + y * cos)]);
+    }
+    const bead = C.shardShape === 'beads';
+    const n = bead ? 10 : C.shardShape === 'chips' ? (p.kind < 2 ? 3 : 5) : p.kind + 3;
+    return Array.from({ length: n }, (_, i) => {
+      const angle = p.a + i * TAU / n;
+      const r = p.r * (bead ? .84 : i % 2 ? .76 : 1);
+      return [Math.cos(angle) * r, Math.sin(angle) * r];
+    });
+  }
+
+  function shard(f, p, x) {
+    polygon(fragmentOffsets(p).map(([dx, dy]) => pt(f, x + dx, p.v + dy)));
+    ctx.fillStyle = p.color;
+    ctx.fill();
+
+    ctx.strokeStyle = '#17252b45';
+    ctx.lineWidth = .65;
+    ctx.stroke();
+
+    if (p.kind === 3 && C.shardShape === 'mixed') {
+
+      line(
+        f,
+
+        [x - p.r * .38, p.v],
+
+        [x + p.r * .38, p.v],
+
+        .7,
+
+        '#f1e8d0aa'
+      );
+    }
+  }
+
+  function resumeOrbit() {
+    if (auto) return;
+    orbitYaw = yaw;
+    orbitStart = elapsed;
+    auto = true;
+  }
+
+  // =====================================
+  // 主畫面渲染
+  // =====================================
+
+  function render() {
+
+    if (auto) {
+      yaw = (orbitYaw + (elapsed - orbitStart) * TAU / C.rotationPeriod) % TAU;
+    }
+
+    if (isGlobe) {
+      globeRenderer.draw(ctx, C, { yaw, particles: P, cleaner, fragmentOffsets });
+    } else {
+      renderCube();
+    }
+
+    const counts = [0, 0, 0, 0];
+    for (const p of P) counts[Math.floor(p.u / L)]++;
+    let current = '';
+    if (C.cleaningMode === 'alternate') {
+      current = cleaner.transition ? '｜跨面行走' : cleaningFace ? '｜清理背面' : '｜清理正面';
+    } else if (cleaner.flip) current = '｜垂直翻轉';
+    P5Hub.report(
+      '正面 ' + counts[0] + '｜背面 ' + counts[2] +
+      '｜總數 ' + P.length + current + '｜' + elapsed.toFixed(1) + ' 秒'
+    );
+  }
+
+  function renderCube() {
+    cy = Math.cos(yaw);
+    sy = Math.sin(yaw);
+
+    const tilt = C.tilt * Math.PI / 180 + cleaner.flip;
+    ct = Math.cos(tilt);
+    st = Math.sin(tilt);
+
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, S, S);
+
+    // 底部環境陰影
+    const shadow = ctx.createRadialGradient(
+      S / 2, S * .83, 10,
+      S / 2, S * .83, 300
+    );
+
+    shadow.addColorStop(0, '#0005');
+    shadow.addColorStop(1, '#0000');
+
+    ctx.fillStyle = shadow;
+
+    ctx.fillRect(
+      0,
+      S * .66,
+      S,
+      S * .34
+    );
+
+    // 各面的法向量
+    const normals = [
+
+      [0, 0, 1],
+      [1, 0, 0],
+      [0, 0, -1],
+      [-1, 0, 0],
+      [0, -1, 0],
+      [0, 1, 0]
+    ];
+
+    // 只繪製目前可見的面
+    const faces = normals
+
+      .map((n, f) => ({
+        f,
+        n: rotate3(n)
+      }))
+
+      .filter(o => o.n[2] * CAMERA_DISTANCE > H)
+
+      .sort((a, b) => a.n[2] - b.n[2]);
+
+    for (const { f, n } of faces) {
+
+      const poly = facePoly(f);
+
+      polygon(poly);
+
+      ctx.fillStyle = C.face;
+      ctx.fill();
+
+      // 不同面的明暗
+      ctx.fillStyle =
+
+        `rgba(22,35,40,${
+          f === 4
+            ? .035
+            : .15 * (1 - n[2])
+        })`;
+
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+
+      // 四個相連的側面
+      if (f < 4) {
+
+        for (const p of P) {
+
+          let x = p.u - f * L;
+
+          // 處理立方體接縫
+          if (x < -L) x += LOOP;
+
+          if (x > LOOP - L) x -= LOOP;
+
+          if (
+            x >= -p.r &&
+            x <= L + p.r
+          ) {
+            shard(f, p, x);
+          }
+        }
+
+        const discX = diff(f * L, cleaner.u);
+        if (discX >= -C.discRadius && discX <= L + C.discRadius) {
+          disc(f, discX, cleaner.y, C.discRadius, C.person);
+        }
+      }
+
+      ctx.restore();
+
+      // 立方體邊緣
+      polygon(poly);
+
+      ctx.strokeStyle = '#17252b80';
+      ctx.lineWidth = 1.15;
+      ctx.stroke();
+    }
+
+  }
+
+  const groups = {
+    '碎片': [
+      ['count', '碎片數', 100, 1400, 10],
+      ['minSize', '最小半徑（px）', 2, 12, .5],
+      ['maxSize', '最大半徑（px）', 3, 16, .5],
+      ['frontShare', '初始正面比例（%）', 0, 100, 1],
+      ['shardShape', '碎片樣式', [['mixed', '混合幾何'], ['paper', '紙屑'], ['beads', '珠粒'], ['chips', '礦片']]],
+      ['shardPalette', '碎片色盤', [['classic', '原始'], ['signal', '警示'], ['mineral', '礦物'], ['carbon', '炭灰'], ['plastic', '塑膠']]]
+    ],
+    '清理圓盤': [
+      ['discRadius', '圓盤半徑（px）', 7, 45, 1],
+      ['ballRadius', '推動半徑（px）', 16, 55, 1],
+      ['sweepTime', '向外掃動時間（秒）', .4, 5, .05],
+      ['returnTime', '返回時間（秒）', .2, 3, .05],
+      ['returnNudge', '回程擠開強度', 0, 1, .05],
+      ['sweepWidth', '推動範圍寬度（px）', 35, 180, 5],
+      ['pushSpeed', '推動速度（px／秒）', 80, 800, 10],
+      ['lanes', '掃動列數', 1, 8, 1]
+    ],
+    '轉移與碰撞': [
+      ['returnShare', '回流比例（%）', 0, 100, 1],
+      ['returnSpeed', '回流速度（px／秒）', 0, 140, 1],
+      ['transferSpeed', '側面轉移速度（px／秒）', 0, 200, 1],
+      ['gravity', '外圍下沉速度（px／秒）', 0, 140, 1],
+      ['collisionPasses', '碰撞修正次數', 1, 8, 1]
+    ],
+    '堆積': [
+      ['deposition', '堆積位置', [['floor', '滑向底邊'], ['bands', '散布在表面']]],
+      ['depositHeight', '堆積高度（由頂端算）', .42, .92, .01],
+      ['depositSpread', '堆積高度分散', 0, .65, .01],
+      ['sideRetention', '左右側面保留比例', 0, .55, .01]
+    ],
+    '週期': [
+      ['cleaningMode', '清理方式', [['front', '固定正面'], ['alternate', '滑行換面'], ['flip', '垂直翻轉']]],
+      ['cycleSeconds', '每輪清掃（秒）', 5, 90, .5],
+      ['travelSeconds', '跨面滑行（秒）', 1, 9, .1],
+      ['flipSeconds', '垂直翻轉（秒）', 2, 10, .1],
+      ['flipGather', '翻轉時向中段回聚', 0, 5, .1],
+      ['flipRecovery', '翻後回聚維持（秒）', .5, 10, .1]
+    ],
+    '鏡頭': [
+      ['rotationPeriod', '旋轉一圈（秒）', 6, 90, .5],
+      ['tilt', '俯視角度（°）', -40, 15, 1],
+      ['zoom', '物件鏡頭倍率', .6, 1.3, .05],
+      ['autoRotate', '播放時自動旋轉']
+    ],
+    '配色': [
+      ['bg', '背景'],
+      ['face', isGlobe ? '海洋' : '立方體'],
+      ['person', '清理圓盤'],
+      ...(isGlobe ? [['planetLand', '大陸'], ['planetHalo', '大氣光暈']] : [])
+    ]
+  };
+
+  function faceCamera(angle) {
+    auto = false;
+    yaw = angle;
+  }
+
+  // =====================================
+  // p5.js 初始化
+  // =====================================
+
+  window.setup = () => {
+
+    const c = createCanvas(S, S);
+
+    pixelDensity(1);
+    frameRate(60);
+
+    ctx = drawingContext;
+
+    canvas = c.elt;
+    if (isGlobe) globeRenderer = P5Hub.createGlobeRenderer(S, L);
+
+    P5Hub.mount({
+      canvas, settings: C, groups, reset,
+      integers: ['count', 'lanes', 'collisionPasses'],
+      validate: () => { C.maxSize = Math.max(C.minSize, C.maxSize); },
+      setPaused: value => { paused = value; },
+      actions: [
+        { id: 'front', label: '看正面', run: () => faceCamera(FRONT_YAW) },
+        { id: 'back', label: '看背面', run: () => faceCamera(Math.PI + FRONT_YAW) },
+        { id: 'auto', label: '自動旋轉', run: resumeOrbit }
+      ]
+    });
+
+    // 滑鼠拖曳旋轉立方體
+    let dragging = false;
+    let last = 0;
+
+    canvas.style.touchAction = 'none';
+
+    canvas.addEventListener(
+      'pointerdown',
+      e => {
+
+        dragging = true;
+
+        last = e.clientX;
+
+        auto = false;
+
+        canvas.setPointerCapture(e.pointerId);
+      }
+    );
+
+    canvas.addEventListener(
+      'pointermove',
+      e => {
+
+        if (dragging) {
+
+          yaw += (e.clientX - last) * .009;
+
+          last = e.clientX;
+        }
+      }
+    );
+
+    canvas.addEventListener(
+      'pointerup',
+      () => dragging = false
+    );
+
+    canvas.addEventListener(
+      'pointercancel',
+      () => dragging = false
+    );
+  };
+
+  // =====================================
+  // 主動畫
+  // =====================================
+
+  window.draw = () => {
+
+    if (!paused) {
+
+      acc += Math.min(deltaTime, 50) / 1000;
+
+      while (acc >= DT) {
+
+        physics();
+
+        acc -= DT;
+      }
+    }
+
+    render();
+  };
+
+})();

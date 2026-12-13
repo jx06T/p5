@@ -1,0 +1,98 @@
+'use strict';
+
+(() => {
+  const style = (name, description, seed, values = {}) => ({ name, description, seed, values });
+  const bands = (bg, core, early, inner, middle, outer, late, rim) =>
+    ({ bg, core, early, inner, middle, outer, late, rim });
+  const mineral = {
+    bg:'#142b31', face:'#a8c3bf', person:'#1e424b', shardShape:'chips', shardPalette:'mineral',
+    count:850, minSize:3, maxSize:8, discRadius:10, deposition:'bands', depositHeight:.7, depositSpread:.30
+  };
+
+  window.P5ArtStyles = {
+    'shape-of-popularity': [
+      style('01A 原作・流行複製', '從自由拼貼走向整面同一張印刷品。', 123),
+      style('01B 單色印刷室', '開場就是暖棕同色系，統一的是逐漸壟斷的圖樣。', 71264,
+        { paletteMode:'restricted', baseColor:'#ae6750', convergeBy:'image', scatter:.94, overlap:.24, rotation:20 }),
+      style('01C 褪入靛藍', '清晰的多彩圖像最後收成相近明度的靛藍色塊。', 438,
+        { convergeBy:'color', targetColor:'#344b87', colorCurve:1.15, lateNovelty:.87, grid:6, pressure:1.5, duration:20, detailDelay:.44, toneCollapse:.96, detailCollapse:.88 }),
+      style('01D 鐵銹染版', '暖灰、赭色與冷色最後縮成幾乎同深淺的紅銅色。', 40208,
+        { convergeBy:'color', targetColor:'#a4503c', colorCurve:.7, lateNovelty:.77, printVariation:.48, grid:5, rotation:25, duration:26, detailDelay:.48, toneCollapse:.98, detailCollapse:.92 }),
+      style('01E 青黛壟斷', '色彩和圖樣都逐步收斂，最後是一面相同的深青印刷品。', 912,
+        { convergeBy:'both', targetColor:'#146665', colorCurve:1.4, duration:19, grid:7, endRate:17, loss:.81 }),
+      style('01F 冷白標準版', '先讓畫面像一場冷色版畫展，最後排成冷灰的複製版面。', 87004,
+        { paletteMode:'restricted', baseColor:'#547d98', convergeBy:'both', targetColor:'#7f9d98', scatter:.56, sizeVariation:.31, grid:4, pressure:3.1, minRes:55 }),
+      style('01G 海報牆', '大印張、強偏移與高套印微差，後段急速吞沒舊作。', 123,
+        { grid:4, overlap:.37, scatter:1, sizeVariation:.65, rotation:30, printVariation:.85, duration:18, startRate:2, endRate:18, motion:.45 })
+    ],
+    'scale-of-time': [
+      style('02A 原作・時間切片', '由疏至密的七色色帶與細纖維，保留原始節奏。', 2207),
+      style('02B 琥珀木切片', '棕黑底上的樹脂暖色與木刻紋，突出偏心生長。', 811,
+        { ...bands('#1a1615','#faebc3','#e3b873','#b7804c','#996044','#c3955c','#805744','#e0b074'), textureStyle:'grain', texture:230, textureStrength:1.35, bandOpacity:.34, years:86, compression:2.7, asymmetry:1.12, drift:2.3, duration:13.2, speedRatio:17 }),
+      style('02C 冰河切片', '深藍至冰白的細雕線，前段留時間看內圈變形。', 73291,
+        { ...bands('#10212f','#e3f1dd','#9cd7db','#6babc5','#4f85a0','#7ccad4','#aeccdc','#e0eef3'), textureStyle:'engraved', texture:170, textureStrength:1.22, years:115, speedRatio:32, roughness:.31, radius:415 }),
+      style('02D 細胞絲線', '酒紅核心穿向粉灰和冷紫，斜向絲線讓切面像薄膜。', 546,
+        { ...bands('#211624','#f4c6b5','#eb93a1','#bc5c82','#955c99','#87618f','#bea3b8','#eed4ca'), textureStyle:'silk', texture:300, lineWeight:1.1, bandOpacity:.34, years:72, drift:2.9, roughness:.36, asymmetry:.95, duration:13.1, speedRatio:18 }),
+      style('02E 紙上墨刻', '淺紙底上的褐黑輪廓放大，保留稀薄的色帶。', 3202,
+        { ...bands('#e8daca','#51483d','#735749','#9b7760','#836e53','#4c4c48','#6e6257','#292e2b'), textureStyle:'engraved', texture:115, bandOpacity:.12, lineWeight:.85, radius:408, years:58, roughness:.48, asymmetry:2.1, duration:13.5, speedRatio:16 }),
+      style('02F 靜水翡翠', '淡金核心與深綠外緣，成長較平均，像礦石截面。', 5517,
+        { ...bands('#102421','#f0db91','#a5ba73','#619b74','#3e8066','#609989','#94b69c','#cbd6a5'), textureStyle:'fiber', texture:135, bandOpacity:.28, years:100, speedRatio:4, compression:5.5, roughness:.16, asymmetry:1.5 }),
+      style('02G 壓縮實驗', '較寬的早期年輪與高速末段，讓時間壓縮一眼可見。', 88931,
+        { ...bands('#241c29','#edc88d','#d9ac8a','#b285a4','#786b9f','#878cc3','#b2afd2','#e7dceb'), textureStyle:'silk', texture:92, lineWeight:.65, years:130, speedRatio:48, compression:1.1, duration:18, drift:4.6 })
+    ],
+    'one-centimeter': [
+      style('03A 原作・海平版畫', '保留藍灰與淡綠，加入兩座大島與細薄的淹沒痕跡。', 1209,
+        { grid:440, largeIslands:2, largeScale:1.82, lineWidth:.53, landVariation:.38 }),
+      style('03B 朱砂測繪', '暖紙底的朱紅島群，用斷續刻線與稀疏座標格保留舊岸。', 532,
+        { sea:'#e9dfca', land:'#a9453a', trace:'#9c6752', major:'#59362e', contourStyle:'engraved', paperGrain:.48, mapGrid:true, islands:23, spacing:12, lineWidth:.8, opacity:.40 }),
+      style('03C 螢光浮游', '近黑海面上殘留青色點刻，少數連續線勾住群島。', 42420,
+        { sea:'#111c2b', land:'#aadbc1', trace:'#5dc3b8', major:'#e1ef9d', contourStyle:'stipple', paperGrain:.24, traces:64, majorEvery:9, opacity:.57, lineWidth:.82, landPercent:14 }),
+      style('03D 暮紫珍珠', '兩層暈邊留下柔亮歷史輪廓，島群彼此分散。', 48776,
+        { sea:'#25223c', land:'#dfc3db', trace:'#a48cc7', major:'#f4d3aa', contourStyle:'ribbon', paperGrain:.36, traces:48, opacity:.43, lineWidth:.82, islands:26, spacing:13 }),
+      style('03E 潮線年鑑', '以固定陸地面積差留下痕跡，和等水位取樣並排比較。', 1209,
+        { contourStyle:'solid', traceSpacing:'area', sea:'#253d4a', land:'#f5d39a', trace:'#b3c5c1', major:'#f6ddae', traces:46, majorEvery:7, opacity:.38, speedRatio:2.7 }),
+      style('03F 黑海金脈', '高對比金色刻線和大幅深色留白，像金屬版刻。', 6021,
+        { sea:'#171b1b', land:'#d1bc7b', trace:'#a98b53', major:'#efd594', contourStyle:'ribbon', islands:17, size:5.9, landPercent:19, traces:52, majorEvery:5, opacity:.44, lineWidth:.75 }),
+      style('03G 遠洋碎群', '大量小核心形成星散群島，等高線像退潮後的碎紙。', 17528,
+        { sea:'#163a46', land:'#d7dcc3', trace:'#81b4ad', major:'#ffddbd', contourStyle:'engraved', traceSpacing:'area', paperGrain:.35, islands:39, size:3.3, spread:.68, spacing:9, landPercent:12, traces:57, majorEvery:8, opacity:.46, largeIslands:0 }),
+      style('03H 深潮青綠', '保留原作的連續細線，青綠海上有兩座偏大的暖綠島。', 1209,
+        { sea:'#1a4047', land:'#c3cfab', landAccent:'#779775', landVariation:.44, trace:'#85b3a7', major:'#eee0b8', lineWidth:.51, opacity:.33, largeIslands:2, largeScale:1.92 }),
+      style('03I 北霧石灰', '冷灰海、微暖的石灰島與細灰藍輪廓，保留原作節奏。', 1209,
+        { sea:'#354752', land:'#dfddd0', landAccent:'#a2b5a6', landVariation:.44, trace:'#a9bfc1', major:'#f0e3cc', lineWidth:.50, opacity:.31, largeIslands:2, largeScale:1.82 }),
+      style('03J 赭金餘島', '炭褐色水面與淡赭金群島，一座主島隨水位上升逐漸解體。', 8721,
+        { sea:'#352e33', land:'#dec091', landAccent:'#bd815e', landVariation:.47, trace:'#b7a38e', major:'#f1d9ae', lineWidth:.53, opacity:.33, largeIslands:1, largeScale:2.12, islands:20 })
+    ],
+    'nowhere-away': [
+      style('04A 原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),
+      style('04B 兩面輪班', '礦物配色。小圓盤經過側面抵達背面，兩面輪流清掃。', 607,
+        { ...mineral, cleaningMode:'alternate', cycleSeconds:13, travelSeconds:2.8, rotationPeriod:31.6, sideRetention:.18 }),
+      style('04C 警戒標記', '橘紅尖片像安全標記，反覆穿越淺炭色表面。', 841,
+        { bg:'#222a2b', face:'#a6aaa1', person:'#17243b', shardShape:'chips', shardPalette:'signal', count:670, rotationPeriod:19, transferSpeed:113, returnShare:35 }),
+      style('04D 礦物沉積', '維持淡青礦物色。背面堆積為主，兩側留下小堆。', 2384,
+        { ...mineral, gravity:64, rotationPeriod:31, sideRetention:.16, returnShare:31 }),
+      style('04E 微塑膠顆粒', '細小彩珠讓正面的移動與背面堆積有不同質感。', 75230,
+        { bg:'#181c29', face:'#ded9df', person:'#403052', shardShape:'beads', shardPalette:'plastic', count:990, minSize:2.5, maxSize:6.4, discRadius:18, rotationPeriod:23, collisionPasses:3 }),
+      style('04F 庫房紙屑', '米白表面上的短紙片，節奏慢，回流碎片較容易追視。', 44318,
+        { bg:'#30281e', face:'#d6c5a7', person:'#613f39', shardShape:'paper', shardPalette:'classic', count:585, minSize:5, maxSize:10, returnShare:39, returnSpeed:29, rotationPeriod:33, sweepTime:1.75 }),
+      style('04G 交換負擔', '兩面快速交替，圓盤經側面換班，碎片再被送回另一面。', 4044,
+        { cleaningMode:'alternate', cycleSeconds:9, travelSeconds:2.4, rotationPeriod:22.8, bg:'#292537', face:'#beb6d2', person:'#3d3b58', shardShape:'beads', shardPalette:'plastic', transferSpeed:125, returnShare:21 }),
+      style('04M 四面微堆', '礦物配色。保留較多側面碎片，前後兩面仍是主要活動區。', 2384,
+        { ...mineral, sideRetention:.36, depositHeight:.65, depositSpread:.43, gravity:47, returnShare:36, transferSpeed:83, rotationPeriod:31 }),
+      style('04N 沿邊換班', '礦物配色。換面時慢慢沿側面滑過，堆積分散在不同高度。', 2384,
+        { ...mineral, cleaningMode:'alternate', cycleSeconds:14, travelSeconds:4.1, rotationPeriod:36.2, sideRetention:.27, depositHeight:.65, depositSpread:.36, gravity:52, returnShare:32 }),
+      style('04O 翻轉回聚', '礦物配色。每輪垂直翻一圈，把沉積碎片帶回面中央。', 2384,
+        { ...mineral, cleaningMode:'flip', cycleSeconds:15, flipSeconds:4.6, flipGather:2.55, flipRecovery:4.2, sideRetention:.19, depositHeight:.72, depositSpread:.33, rotationPeriod:30 })
+    ],
+    'nowhere-away-globe': [
+      style('04H 人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),
+      style('04I 軌道上的珠粒', '深藍海、淡青陸和亮色微粒，從遠處辨認堆積輪廓。', 3706,
+        { face:'#224369', planetLand:'#94bcb3', planetHalo:'#679cd7', person:'#efe9c6', shardShape:'beads', shardPalette:'plastic', count:900, minSize:2.5, maxSize:6.9 }),
+      style('04J 褐色行星', '乾燥赭色海陸，黑色紙片留下沉積陰影。', 811,
+        { bg:'#271b22', face:'#6b3e3c', planetLand:'#b58a67', planetHalo:'#d29d6c', person:'#ffdc9e', shardShape:'paper', shardPalette:'carbon', rotationPeriod:31, gravity:67, count:820 }),
+      style('04K 半球輪班', '每半圈改清理另一半球，已經堆積的碎片會再被推往別處。', 8725,
+        { cleaningMode:'alternate', cycleSeconds:12, travelSeconds:2.8, rotationPeriod:29.6, face:'#315964', planetLand:'#a6b17c', planetHalo:'#c3d0a2', person:'#fcf1ce', shardShape:'chips', shardPalette:'signal', transferSpeed:112 }),
+      style('04L 夜航地圖', '冷藍海與灰白陸，較慢旋轉，讓觀者有時間追蹤碎片。', 11812,
+        { bg:'#101721', face:'#243d65', planetLand:'#879ab3', planetHalo:'#86abd7', person:'#f4cd80', shardShape:'mixed', shardPalette:'mineral', rotationPeriod:41, tilt:-23, count:600, returnShare:38 })
+    ]
+  };
+})();

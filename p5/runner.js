@@ -1,0 +1,308 @@
+'use strict';
+
+(() => {
+  const query = new URLSearchParams(location.search);
+  const work = P5HubWorks.find(item =>
+    query.has('id') ? item.id === query.get('id') : item.file.split('/').at(-1) === query.get('file')
+  );
+  const channel = query.get('channel');
+  const origin = location.protocol === 'file:' ? 'null' : location.origin;
+  const target = origin === 'null' ? '*' : origin;
+  const embedded = parent !== window;
+  const stage = document.getElementById('stage');
+  const overlay = document.getElementById('pan-surface');
+  const loading = document.getElementById('loading');
+  const storageKey = work && 'p5-hub:v1:settings:' + work.id;
+
+  let sketch, defaults, fields, canvas, seed;
+  let paused = false;
+  let presenting = false;
+  let zoom = 100;
+  let offsetX = 0;
+  let offsetY = 0;
+  let drag;
+  let touchStart;
+  let lastTap = 0;
+  let lastReport = -Infinity;
+
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+  function notify(kind, data = {}) {
+    if (embedded) parent.postMessage({ hub: 'runner', channel, kind, ...data }, target);
+  }
+
+  function loadSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(storageKey)) || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ seed, values: sketch.settings }));
+    } catch {
+      notify('notice', { text: '瀏覽器目前無法儲存作品設定' });
+    }
+  }
+
+  function applyValues(values) {
+    for (const field of fields) {
+      const value = values?.[field.id];
+      if (field.type === 'checkbox' && typeof value === 'boolean') {
+        sketch.settings[field.id] = value;
+      } else if (field.type === 'select' && field.options.some(([key]) => key === value)) {
+        sketch.settings[field.id] = value;
+      } else if (field.type === 'color' && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) {
+        sketch.settings[field.id] = value;
+      } else if (field.type === 'number' && Number.isFinite(value)) {
+        const limited = clamp(value, field.min, field.max);
+        sketch.settings[field.id] = sketch.integers?.includes(field.id) ? Math.round(limited) : limited;
+      }
+    }
+    sketch.validate?.();
+  }
+
+  function validSeed(value) {
+    return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+  }
+
+  function freshSeed() {
+    return Math.floor(Math.random() * 0x100000000);
+  }
+
+  function state() {
+    return { values: sketch.settings, seed, paused };
+  }
+
+  function setPaused(value) {
+    if (paused === value) return;
+    paused = value;
+    sketch.setPaused?.(value);
+    notify('pause', { paused });
+  }
+
+  function restart(command, values, inputSeed) {
+    if (command === 'defaults' || command === 'load-preset') Object.assign(sketch.settings, defaults);
+    if (command !== 'defaults') applyValues(values);
+    if (command === 'new-seed') seed = freshSeed();
+    else if (validSeed(inputSeed)) seed = inputSeed;
+    sketch.reset(seed);
+    setPaused(false);
+    notify('settings', { ...state(), command });
+    saveSettings();
+  }
+
+  function layout() {
+    if (!canvas) return;
+    const { clientWidth, clientHeight } = stage;
+    const scale = Math.min(clientWidth / canvas.width, clientHeight / canvas.height) * zoom / 100;
+    const width = canvas.width * scale;
+    const height = canvas.height * scale;
+    const maxX = Math.max(0, (width - clientWidth) / 2);
+    const maxY = Math.max(0, (height - clientHeight) / 2);
+    offsetX = clamp(offsetX, -maxX, maxX);
+    offsetY = clamp(offsetY, -maxY, maxY);
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    canvas.style.left = (clientWidth - width) / 2 + offsetX + 'px';
+    canvas.style.top = (clientHeight - height) / 2 + offsetY + 'px';
+  }
+
+  function setZoom(value, resetPan = false) {
+    if (Number.isFinite(value)) zoom = clamp(Math.round(value), 20, 500);
+    if (resetPan) offsetX = offsetY = 0;
+    layout();
+  }
+
+  function download() {
+    canvas.toBlob(blob => {
+      if (!blob) {
+        notify('notice', { text: '無法擷取這張畫布' });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = work.id + '-' + seed + '.png';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }, 'image/png');
+  }
+
+  function runCommand(data) {
+    switch (data.command) {
+      case 'pause':
+        setPaused(!paused);
+        break;
+      case 'screenshot':
+        download();
+        break;
+      case 'load-preset':
+        try {
+          restart(data.command, data.values, data.seed);
+        } catch (error) {
+          console.error(error);
+          notify('preset-error');
+        }
+        break;
+      case 'apply':
+      case 'new-seed':
+      case 'defaults':
+        restart(data.command, data.values, data.seed);
+        break;
+      case 'seek':
+        if (Number.isFinite(data.value)) sketch.seek?.(clamp(data.value, 0, 1));
+        break;
+      default:
+        sketch.actions?.find(action => action.id === data.command)?.run();
+    }
+  }
+
+  window.P5Hub = {
+    variant: work?.variant,
+    mount(options) {
+      sketch = options;
+      defaults = { ...sketch.settings };
+      fields = Object.entries(sketch.groups).flatMap(([group, specs]) =>
+        specs.map(([id, label, min, max, step]) => {
+          if (Array.isArray(min)) return { id, label, group, type: 'select', options: min };
+          const type = typeof defaults[id] === 'boolean' ? 'checkbox' :
+            typeof defaults[id] === 'string' ? 'color' : 'number';
+          return { id, label, group, type, min, max, step };
+        })
+      );
+      const saved = loadSettings();
+      seed = validSeed(saved.seed) ? saved.seed : freshSeed();
+      applyValues(saved.values);
+      sketch.reset(seed);
+      canvas = sketch.canvas;
+      canvas.classList.add('hub-canvas');
+      stage.prepend(canvas);
+      loading.hidden = true;
+      layout();
+      notify('ready', {
+        ...state(), fields,
+        width: canvas.width, height: canvas.height,
+        actions: sketch.actions?.map(({ id, label, hidden }) => ({ id, label, hidden })) ?? [],
+        seek: Boolean(sketch.seek)
+      });
+      saveSettings();
+    },
+    pause: setPaused,
+    settingsChanged(patch) {
+      notify('settings', { ...state(), patch });
+      saveSettings();
+    },
+    report(text, progress) {
+      if (!embedded || performance.now() - lastReport < 100) return;
+      lastReport = performance.now();
+      notify('status', { text, progress });
+    }
+  };
+
+  window.addEventListener('message', event => {
+    if (event.source !== parent || event.origin !== origin ||
+        event.data?.hub !== 'shell' || event.data.channel !== channel) return;
+    const data = event.data;
+    if (data.kind === 'preview') {
+      presenting = Boolean(data.presenting);
+      overlay.hidden = !data.pan || presenting;
+      if (overlay.hidden) drag = undefined;
+      setZoom(data.zoom, data.resetPan);
+    } else if (data.kind === 'command' && canvas) {
+      runCommand(data);
+    }
+  });
+
+  window.addEventListener('keydown', event => {
+    const command = P5HubKey(event);
+    if (!command || !canvas) return;
+    event.preventDefault();
+    if (embedded) notify('shortcut', { command });
+    else if (command === 'fit') setZoom(100, true);
+    else if (command === 'zoom-in' || command === 'zoom-out') {
+      setZoom(zoom + (command === 'zoom-in' ? 10 : -10));
+    } else runCommand({ command });
+  });
+
+  stage.addEventListener('wheel', event => {
+    event.preventDefault();
+    if (presenting || !canvas || !event.deltaY) return;
+    setZoom(zoom + (event.deltaY < 0 ? 10 : -10));
+    notify('zoom', { value: zoom });
+  }, { passive: false });
+
+  overlay.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return;
+    event.stopPropagation();
+    overlay.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  });
+  overlay.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    event.stopPropagation();
+    offsetX += event.clientX - drag.x;
+    offsetY += event.clientY - drag.y;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    layout();
+  });
+  overlay.addEventListener('lostpointercapture', () => { drag = undefined; });
+  overlay.addEventListener('pointerup', event => event.stopPropagation());
+
+  stage.addEventListener('pointerdown', event => {
+    if (presenting && event.pointerType === 'touch' && event.isPrimary) {
+      touchStart = { x: event.clientX, y: event.clientY, time: performance.now() };
+    }
+  });
+  stage.addEventListener('pointerup', event => {
+    if (!presenting || event.pointerType !== 'touch' || !touchStart) return;
+    const now = performance.now();
+    const tap = now - touchStart.time < 350 &&
+      Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) < 15;
+    touchStart = undefined;
+    if (!tap) return;
+    if (lastTap && now - lastTap < 420) notify('shortcut', { command: 'escape' });
+    lastTap = now;
+  });
+
+  new ResizeObserver(layout).observe(stage);
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(src));
+      document.head.append(script);
+    });
+  }
+
+  window.addEventListener('load', async () => {
+    try {
+      if (!work) {
+        loading.textContent = '找不到指定的作品';
+        notify('error', { text: loading.textContent });
+        return;
+      }
+      document.title = work.title;
+      await loadScript('libraries/p5.min.js');
+      if (work.sound) await loadScript('libraries/p5.sound.min.js');
+      for (const dependency of work.dependencies ?? []) await loadScript(dependency);
+      await loadScript(work.file);
+      new window.p5();
+      setTimeout(() => {
+        if (!canvas) {
+          loading.textContent = '作品未能初始化畫布';
+          notify('error', { text: loading.textContent });
+        }
+      }, 5000);
+    } catch (error) {
+      console.error(error);
+      loading.textContent = '載入作品時發生錯誤';
+      notify('error', { text: loading.textContent });
+    }
+  }, { once: true });
+})();
