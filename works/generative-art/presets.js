@@ -8,6 +8,12 @@
     bg:'#142b31', face:'#a8c3bf', person:'#1e424b', shardShape:'chips', shardPalette:'mineral',
     count:850, minSize:3, maxSize:8, discRadius:10, deposition:'bands', depositHeight:.7, depositSpread:.30
   };
+  const turnover = {
+    ...mineral, cleaningMode:'turnover', returnTime:.8, ballRadius:26, returnContactRadius:26,
+    cycleSeconds:22, rotationPeriod:24, alignSeconds:1.8, flipSeconds:3.5, dropSeconds:2.4,
+    turnoverSweepTop:.46, turnoverSweepBottom:.86, gravity:82, depositHeight:.68,
+    depositSpread:.36, sideRetention:.13, returnShare:18, pushSpeed:525, transferSpeed:113
+  };
 
   window.P5ArtStyles = {
     'shape-of-popularity': [
@@ -82,12 +88,10 @@
         { ...mineral, cleaningMode:'alternate', cycleSeconds:14, travelSeconds:4.1, rotationPeriod:36.2, sideRetention:.27, depositHeight:.65, depositSpread:.36, gravity:52, returnShare:32 }),
       style('04O 翻轉回聚', '礦物配色。每輪垂直翻一圈，把沉積碎片帶回面中央。', 2384,
         { ...mineral, cleaningMode:'flip', cycleSeconds:15, flipSeconds:4.6, flipGather:2.55, flipRecovery:4.2, sideRetention:.19, depositHeight:.72, depositSpread:.33, rotationPeriod:30 }),
-      style('04P 半圈翻面交班', '圓盤邊翻面邊沿側面滑行，接班後從中下段開始清掃。', 2384,
-        { ...mineral, cleaningMode:'turnover', returnTime:.8, ballRadius:26, returnContactRadius:26,
-          cycleSeconds:22, rotationPeriod:24, alignSeconds:1.8, flipSeconds:3.5, dropSeconds:2.4,
-          travelSeconds:3.8, turnoverSweepTop:.46, turnoverSweepBottom:.86,
-          gravity:82, depositHeight:.68, depositSpread:.36, sideRetention:.13,
-          returnShare:18, pushSpeed:525, transferSpeed:113 })
+      style('04P 半圈翻面交班', '圓盤快速沿側面滑行，接班後從中下段開始清掃。', 2384,
+        { ...turnover, travelSeconds:1.2 }),
+      style('04Q 定點浮現', '舊圓盤在原地縮小，翻面後從背面的清掃起點長出新圓盤。', 2384,
+        { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8 })
     ],
     'nowhere-away-globe': [
       style('04H 人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),

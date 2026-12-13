@@ -50,6 +50,8 @@
     flipRecovery: 3.5,
     alignSeconds: 1.8,
     dropSeconds: 2.4,
+    turnoverArrival: 'glide',
+    turnoverAppearSeconds: .8,
     turnoverSweepTop: .46,
     turnoverSweepBottom: .86,
 
@@ -294,7 +296,8 @@
     const flipAt = aimAt + C.alignSeconds;
     const dropAt = flipAt + C.flipSeconds;
     const travelAt = dropAt + C.dropSeconds;
-    const period = travelAt + C.travelSeconds;
+    const appears = C.turnoverArrival === 'appear';
+    const period = appears ? dropAt + Math.max(C.dropSeconds, C.turnoverAppearSeconds) : travelAt + C.travelSeconds;
     const cycle = Math.floor(t / period);
     const age = t - cycle * period;
     const parity = cycle % 2;
@@ -317,15 +320,25 @@
       const disc = turnoverWorker(aimAt + C.alignSeconds * (q - q * q / 2), parity);
       return { ...disc, u: face * L + disc.x, face, flip: pitch, cameraYaw, stage: 'align' };
     }
-    // A single surface path spans the flip, settling and handoff phases.
     const start = turnoverWorker(aimAt + C.alignSeconds / 2, parity);
     const end = turnoverWorker(0, !parity);
+    const turn = Math.PI * ease(clamp((age - flipAt) / C.flipSeconds, 0, 1));
+    const transition = { ...start, face, cameraYaw, active: false, transition: true, flip: pitch + turn };
+    if (appears) {
+      if (age < dropAt) {
+        const fade = ease(clamp((age - flipAt) / (C.flipSeconds * .72), 0, 1));
+        return { ...transition, u: face * L + start.x, displayScale: 1 - fade, stage: 'flip' };
+      }
+      const progress = clamp((age - dropAt) / C.turnoverAppearSeconds, 0, 1);
+      return { ...transition, u: wrap((face + 2) * L + end.x), x: end.x, y: end.y,
+        displayScale: mix(.12, 1, ease(progress)), stage: progress < 1 ? 'appear' : 'drop' };
+    }
+
+    // A single surface path spans the flip, settling and handoff phases.
     const q = ease(clamp((age - flipAt) / (period - flipAt), 0, 1));
     const u = wrap(mix(face * L + start.x, (face + 2) * L + end.x, q));
-    const turn = Math.PI * ease(clamp((age - flipAt) / C.flipSeconds, 0, 1));
     const stage = age < dropAt ? 'flip' : age < travelAt ? 'drop' : 'travel';
-    return { ...start, u, x: u % L, y: mix(start.y, end.y, q), face, cameraYaw,
-      active: false, transition: true, flip: pitch + turn, stage };
+    return { ...transition, u, x: u % L, y: mix(start.y, end.y, q), stage };
   }
 
   function depositVelocity(p, speed, down) {
@@ -840,7 +853,7 @@
       current = cleaner.transition ? '｜跨面行走' : cleaningFace ? '｜清理背面' : '｜清理正面';
     } else if (C.cleaningMode === 'turnover') {
       const labels = { sweep: cleaningFace ? '清理背面' : '清理正面', align: '對準清理面',
-        flip: '上下翻半圈', drop: '碎片滑落', travel: '圓盤跨面' };
+        flip: '上下翻半圈', drop: '碎片滑落', travel: '圓盤跨面', appear: '圓盤浮現' };
       current = '｜' + labels[cleaner.stage];
     } else if (cleaner.flip) current = '｜垂直翻轉';
     P5Hub.report(
@@ -856,6 +869,7 @@
     const tilt = C.tilt * Math.PI / 180 + cleaner.flip;
     ct = Math.cos(tilt);
     st = Math.sin(tilt);
+    const discRadius = C.discRadius * (cleaner.displayScale ?? 1);
 
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, S, S);
@@ -945,8 +959,8 @@
         }
 
         const discX = diff(f * L, cleaner.u);
-        if (discX >= -C.discRadius && discX <= L + C.discRadius) {
-          disc(f, discX, cleaner.y, C.discRadius, C.person);
+        if (discRadius > 0 && discX >= -discRadius && discX <= L + discRadius) {
+          disc(f, discX, cleaner.y, discRadius, C.person);
         }
       }
 
@@ -1008,7 +1022,11 @@
       ['flipGather', '翻轉時向中段回聚', 0, 5, .1],
       ['flipRecovery', '翻後回聚維持（秒）', .5, 10, .1],
       ['alignSeconds', '翻前對準（秒）', .5, 8, .1],
-      ['dropSeconds', '翻後滑落（秒）', 0, 10, .1]
+      ['dropSeconds', '翻後滑落（秒）', 0, 10, .1],
+      ...(isGlobe ? [] : [
+        ['turnoverArrival', '半圈翻面交班效果', [['glide', '沿面滑行'], ['appear', '落點浮現']]],
+        ['turnoverAppearSeconds', '圓盤長大（秒）', .2, 3, .1]
+      ])
     ],
     '鏡頭': [
       ['rotationPeriod', '旋轉一圈（秒）', 6, 90, .5],
