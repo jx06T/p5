@@ -297,12 +297,15 @@
     const dropAt = flipAt + C.flipSeconds;
     const travelAt = dropAt + C.dropSeconds;
     const appears = C.turnoverArrival === 'appear';
-    const period = appears ? dropAt + Math.max(C.dropSeconds, C.turnoverAppearSeconds) : travelAt + C.travelSeconds;
+    const appearanceWindow = Math.max(C.dropSeconds, C.turnoverAppearSeconds);
+    const period = appears ? dropAt + appearanceWindow : travelAt + C.travelSeconds;
     const cycle = Math.floor(t / period);
     const age = t - cycle * period;
     const parity = cycle % 2;
     const face = parity * 2;
     const pitch = parity * Math.PI;
+    // 04Q has already started its sweep during the preceding appearance.
+    const sweepLead = appears && cycle > 0 ? appearanceWindow : 0;
     // Maintain forward motion through the flip. The larger part of the lap
     // eases off by flipAt, so the active face is framed as the pitch begins.
     const drift = Math.min(.62, .22 * period / C.rotationPeriod);
@@ -310,18 +313,17 @@
     const afterFlip = drift * (period - flipAt) / period;
     const cameraYaw = FRONT_YAW + TAU * (cycle + fastPart + drift * age / period + afterFlip);
     if (age < aimAt) {
-      const disc = turnoverWorker(age, parity);
+      const disc = turnoverWorker(sweepLead + age, parity);
       return { ...disc, u: face * L + disc.x, face, flip: pitch,
         cameraYaw, stage: 'sweep' };
     }
 
     if (age < flipAt) {
       const q = (age - aimAt) / C.alignSeconds;
-      const disc = turnoverWorker(aimAt + C.alignSeconds * (q - q * q / 2), parity);
+      const disc = turnoverWorker(sweepLead + aimAt + C.alignSeconds * (q - q * q / 2), parity);
       return { ...disc, u: face * L + disc.x, face, flip: pitch, cameraYaw, stage: 'align' };
     }
-    const start = turnoverWorker(aimAt + C.alignSeconds / 2, parity);
-    const end = turnoverWorker(0, !parity);
+    const start = turnoverWorker(sweepLead + aimAt + C.alignSeconds / 2, parity);
     const turn = Math.PI * ease(clamp((age - flipAt) / C.flipSeconds, 0, 1));
     const transition = { ...start, face, cameraYaw, active: false, transition: true, flip: pitch + turn };
     if (appears) {
@@ -329,12 +331,18 @@
         const fade = ease(clamp((age - flipAt) / (C.flipSeconds * .72), 0, 1));
         return { ...transition, u: face * L + start.x, displayScale: 1 - fade, stage: 'flip' };
       }
-      const progress = clamp((age - dropAt) / C.turnoverAppearSeconds, 0, 1);
-      return { ...transition, u: wrap((face + 2) * L + end.x), x: end.x, y: end.y,
-        displayScale: mix(.12, 1, ease(progress)), stage: progress < 1 ? 'appear' : 'drop' };
+      const sweepTime = age - dropAt;
+      const progress = clamp(sweepTime / C.turnoverAppearSeconds, 0, 1);
+      const settling = C.dropSeconds > 0 ? 1 - ease(clamp(sweepTime / C.dropSeconds, 0, 1)) : 0;
+      const nextFace = (face + 2) % 4;
+      const disc = turnoverWorker(sweepTime, !parity);
+      return { ...disc, u: nextFace * L + disc.x, face: nextFace, cameraYaw,
+        flip: pitch + turn, displayScale: mix(.12, 1, ease(progress)), settling,
+        stage: progress < 1 ? 'appear' : 'sweep' };
     }
 
     // A single surface path spans the flip, settling and handoff phases.
+    const end = turnoverWorker(0, !parity);
     const q = ease(clamp((age - flipAt) / (period - flipAt), 0, 1));
     const u = wrap(mix(face * L + start.x, (face + 2) * L + end.x, q));
     const stage = age < dropAt ? 'flip' : age < travelAt ? 'drop' : 'travel';
@@ -490,12 +498,12 @@
   // 核心物理運算
   // =====================================
 
-  function nudgeOnReturn(p, disc, moveX, moveY, limit) {
+  function nudgeOnReturn(p, disc, moveX, moveY, limit, contactScale) {
     const dx = p.u - cleaningFace * L - disc.x;
     const dy = p.v - disc.y;
     if (dx * moveX + dy * moveY <= 0) return;
 
-    const contact = (C.returnContactRadius || C.discRadius) + p.r;
+    const contact = (C.returnContactRadius || C.discRadius) * contactScale + p.r;
     const distanceSquared = dx * dx + dy * dy;
     if (distanceSquared >= contact * contact) return;
 
@@ -516,7 +524,10 @@
     cleaningFace = cleaner.face;
 
     const w = cleaner;
-    const pushX = w.x + w.dir * C.ballRadius * .36;
+    const growing = w.stage === 'appear';
+    const contactScale = growing ? mix(.38, 1, w.displayScale) : 1;
+    const pushStrength = growing ? mix(.28, 1, w.displayScale) : 1;
+    const pushX = w.x + w.dir * C.ballRadius * .36 * contactScale;
     const moveX = w.x - previous.x;
     const moveY = w.y - previous.y;
     const returning = !w.active && !w.transition && !previous.transition && previousFace === cleaningFace;
@@ -543,27 +554,25 @@
         // 碎片慢慢向中央回流
         tx = (H - x) * .14;
         ty = (H - p.v) * .018;
+        if (w.settling) ty = mix(ty, depositVelocity(p, C.gravity, down), w.settling);
 
         if (w.active) {
 
           const dx = x - pushX;
           const dy = p.v - w.y;
-          const reachX = C.ballRadius + p.r;
-          const reachY = C.sweepWidth / 2 + p.r;
+          const reachX = C.ballRadius * contactScale + p.r;
+          const reachY = C.sweepWidth / 2 * contactScale + p.r;
           const q = (dx / reachX) ** 2 + (dy / reachY) ** 2;
 
           // 清理圓盤向外移動時，近處碎片沿掃動方向被推開。
           if (q < 1) {
-            follow = 9;
+            follow = growing ? mix(follow, 9, pushStrength) : 9;
             const force =
               .45 + .55 * (1 - q);
 
-            tx =
-              w.dir *
-              C.pushSpeed *
-              force;
-
-            ty = dy * 1.35;
+            const push = w.dir * C.pushSpeed * force;
+            tx = growing ? mix(tx, push, pushStrength) : push;
+            ty = growing ? mix(ty, dy * 1.35, pushStrength) : dy * 1.35;
           }
         }
 
@@ -626,7 +635,7 @@
       p.v += p.vy * DT;
 
       if (returnLimit > 0 && role === 0 && p.u >= f * L && p.u < (f + 1) * L) {
-        nudgeOnReturn(p, w, moveX, moveY, returnLimit);
+        nudgeOnReturn(p, w, moveX, moveY, returnLimit, contactScale);
       }
       walls(p);
 

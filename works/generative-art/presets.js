@@ -90,7 +90,7 @@
         { ...mineral, cleaningMode:'flip', cycleSeconds:15, flipSeconds:4.6, flipGather:2.55, flipRecovery:4.2, sideRetention:.19, depositHeight:.72, depositSpread:.33, rotationPeriod:30 }),
       style('04P 半圈翻面交班', '圓盤快速沿側面滑行，接班後從中下段開始清掃。', 2384,
         { ...turnover, travelSeconds:1.2 }),
-      style('04Q 定點浮現', '舊圓盤在原地縮小，翻面後從背面的清掃起點長出新圓盤。', 2384,
+      style('04Q 定點浮現', '翻到背面後，圓盤從清掃起點一邊長大、一邊推開碎片。', 2384,
         { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8 })
     ],
     'nowhere-away-globe': [
