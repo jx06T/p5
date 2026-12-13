@@ -50,6 +50,8 @@
     flipRecovery: 3.5,
     alignSeconds: 1.8,
     dropSeconds: 2.4,
+    turnoverSweepTop: .46,
+    turnoverSweepBottom: .86,
 
     // 物理與回流
     returnShare: 27,
@@ -207,7 +209,7 @@
   // 清理者的循環運動
   // =====================================
 
-  function worker(t) {
+  function worker(t, firstRow = 42, lastRow = L - 42) {
 
     const cycle =
       C.sweepTime + C.returnTime;
@@ -226,8 +228,8 @@
 
     const row = i =>
       C.lanes === 1
-        ? H
-        : mix(42, L - 42, i / (C.lanes - 1));
+        ? (firstRow + lastRow) / 2
+        : mix(firstRow, lastRow, i / (C.lanes - 1));
 
     const active = local < C.sweepTime;
 
@@ -281,6 +283,12 @@
     };
   }
 
+  function turnoverWorker(t, inverted) {
+    const start = C.turnoverSweepTop * L;
+    const end = C.turnoverSweepBottom * L;
+    return inverted ? worker(t, L - start, L - end) : worker(t, start, end);
+  }
+
   function turnoverRoute(t) {
     const aimAt = C.cycleSeconds;
     const flipAt = aimAt + C.alignSeconds;
@@ -299,30 +307,25 @@
     const afterFlip = drift * (period - flipAt) / period;
     const cameraYaw = FRONT_YAW + TAU * (cycle + fastPart + drift * age / period + afterFlip);
     if (age < aimAt) {
-      const disc = worker(age);
+      const disc = turnoverWorker(age, parity);
       return { ...disc, u: face * L + disc.x, face, flip: pitch,
         cameraYaw, stage: 'sweep' };
     }
 
     if (age < flipAt) {
       const q = (age - aimAt) / C.alignSeconds;
-      const disc = worker(aimAt + C.alignSeconds * (q - q * q / 2));
+      const disc = turnoverWorker(aimAt + C.alignSeconds * (q - q * q / 2), parity);
       return { ...disc, u: face * L + disc.x, face, flip: pitch, cameraYaw, stage: 'align' };
     }
-    const start = worker(aimAt + C.alignSeconds / 2);
-    const still = { ...start, u: face * L + start.x, face, cameraYaw, active: false, transition: true };
-    if (age < dropAt) {
-      const turn = Math.PI * ease((age - flipAt) / C.flipSeconds);
-      return { ...still, flip: pitch + turn, stage: 'flip' };
-    }
-    if (age < travelAt) {
-      return { ...still, flip: pitch + Math.PI, stage: 'drop' };
-    }
-
-    const q = ease((age - travelAt) / C.travelSeconds);
-    const end = worker(0);
-    const u = wrap(mix(still.u, (face + 2) * L + end.x, q));
-    return { ...still, u, x: u % L, y: mix(start.y, end.y, q), flip: pitch + Math.PI, stage: 'travel' };
+    // A single surface path spans the flip, settling and handoff phases.
+    const start = turnoverWorker(aimAt + C.alignSeconds / 2, parity);
+    const end = turnoverWorker(0, !parity);
+    const q = ease(clamp((age - flipAt) / (period - flipAt), 0, 1));
+    const u = wrap(mix(face * L + start.x, (face + 2) * L + end.x, q));
+    const turn = Math.PI * ease(clamp((age - flipAt) / C.flipSeconds, 0, 1));
+    const stage = age < dropAt ? 'flip' : age < travelAt ? 'drop' : 'travel';
+    return { ...start, u, x: u % L, y: mix(start.y, end.y, q), face, cameraYaw,
+      active: false, transition: true, flip: pitch + turn, stage };
   }
 
   function depositVelocity(p, speed, down) {
@@ -977,7 +980,11 @@
       ['returnNudge', '回程擠開強度', 0, 1, .05],
       ['sweepWidth', '推動範圍寬度（px）', 35, 180, 5],
       ['pushSpeed', '推動速度（px／秒）', 80, 800, 10],
-      ['lanes', '掃動列數', 1, 8, 1]
+      ['lanes', '掃動列數', 1, 8, 1],
+      ...(isGlobe ? [] : [
+        ['turnoverSweepTop', '04P 清掃起點（由上往下）', .28, .64, .01],
+        ['turnoverSweepBottom', '04P 清掃下界（由上往下）', .67, .94, .01]
+      ])
     ],
     '轉移與碰撞': [
       ['returnShare', '回流比例（%）', 0, 100, 1],
