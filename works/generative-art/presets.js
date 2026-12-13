@@ -31,7 +31,12 @@
       style('01F', '冷白標準版', '先讓畫面像一場冷色版畫展，最後排成冷灰的複製版面。', 87004,
         { paletteMode:'restricted', baseColor:'#547d98', convergeBy:'both', targetColor:'#7f9d98', scatter:.56, sizeVariation:.31, grid:4, pressure:3.1, minRes:55 }),
       style('01G', '海報牆', '大印張、強偏移與高套印微差，後段急速吞沒舊作。', 123,
-        { grid:4, overlap:.37, scatter:1, sizeVariation:.65, rotation:30, printVariation:.85, duration:18, startRate:2, endRate:18, motion:.45 })
+        { grid:4, overlap:.37, scatter:1, sizeVariation:.65, rotation:30, printVariation:.85, duration:18, startRate:2, endRate:18, motion:.45 }),
+      style('01H', '微調貼貼', '多彩拼貼逐步收成暖赭色，後段的明暗與細節一起減少。', 40208,
+        { duration:24, startRate:2.5, endRate:12, grid:5, novelty:.95, pressure:2.6, loss:.88,
+          minRes:42, printVariation:.6, convergeBy:'color', paletteMode:'varied', baseColor:'#ba816b',
+          targetColor:'#a4503c', colorCurve:.6, lateNovelty:.77, toneCollapse:.8, detailCollapse:.8,
+          detailDelay:.48, overlap:.13, jitter:.18, scatter:.88, sizeVariation:.42, rotation:25, motion:.32 })
     ],
     'scale-of-time': [
       style('02A', '原作・時間切片', '由疏至密的七色色帶與細纖維，保留原始節奏。', 2207),
@@ -46,7 +51,12 @@
       style('02F', '靜水翡翠', '淡金核心與深綠外緣，成長較平均，像礦石截面。', 5517,
         { ...bands('#102421','#f0db91','#a5ba73','#619b74','#3e8066','#609989','#94b69c','#cbd6a5'), textureStyle:'fiber', texture:135, bandOpacity:.28, years:100, speedRatio:4, compression:5.5, roughness:.16, asymmetry:1.5 }),
       style('02G', '壓縮實驗', '較寬的早期年輪與高速末段，讓時間壓縮一眼可見。', 88931,
-        { ...bands('#241c29','#edc88d','#d9ac8a','#b285a4','#786b9f','#878cc3','#b2afd2','#e7dceb'), textureStyle:'silk', texture:92, lineWeight:.65, years:130, speedRatio:48, compression:1.1, duration:18, drift:4.6 })
+        { ...bands('#241c29','#edc88d','#d9ac8a','#b285a4','#786b9f','#878cc3','#b2afd2','#e7dceb'), textureStyle:'silk', texture:92, lineWeight:.65, years:130, speedRatio:48, compression:1.1, duration:18, drift:4.6 }),
+      style('02H', '微請勿⋯⋯⋯⋯數三', '杏色核心向琥珀色外圈偏心生長，年輪在後段密集出現。', 2748773507,
+        { ...bands('#1a1615','#ffd4a5','#e3b873','#b7804c','#996044','#c3955c','#805744','#e0b074'),
+          duration:12, speedRatio:17, compression:10, years:90, asymmetry:1.6, drift:2.4, roughness:.24,
+          variation:.6, texture:230, radius:420, textureStyle:'grain', textureStrength:1.35,
+          bandOpacity:.34, lineWeight:1 })
     ],
     'one-centimeter': [
       style('03A', '原作・海平版畫', '保留藍灰與淡綠，加入兩座大島與細薄的淹沒痕跡。', 1209,
@@ -68,7 +78,13 @@
       style('03I', '北霧石灰', '冷灰海、微暖的石灰島與細灰藍輪廓，保留原作節奏。', 1209,
         { sea:'#354752', land:'#dfddd0', landAccent:'#a2b5a6', landVariation:.44, trace:'#a9bfc1', major:'#f0e3cc', lineWidth:.50, opacity:.31, largeIslands:2, largeScale:1.82 }),
       style('03J', '赭金餘島', '炭褐色水面與淡赭金群島，一座主島隨水位上升逐漸解體。', 8721,
-        { sea:'#352e33', land:'#dec091', landAccent:'#bd815e', landVariation:.47, trace:'#b7a38e', major:'#f1d9ae', lineWidth:.53, opacity:.33, largeIslands:1, largeScale:2.12, islands:20 })
+        { sea:'#352e33', land:'#dec091', landAccent:'#bd815e', landVariation:.47, trace:'#b7a38e', major:'#f1d9ae', lineWidth:.53, opacity:.33, largeIslands:1, largeScale:2.12, islands:20 }),
+      style('03K', '微調i3', '灰藍海上浮著淡紫與灰綠的島嶼，淹沒後留下稀疏的細線。', 1335841377,
+        { duration:18, speedRatio:2.4, grid:440, islands:20, size:4.5, spread:.6, spacing:11,
+          largeIslands:2, largeScale:1.85, roughness:1, heightVariation:.6, landPercent:18, remainPercent:1.2,
+          softness:.019, traces:30, opacity:.31, lineWidth:.5, majorEvery:6, majorStrength:2,
+          contourStyle:'solid', traceSpacing:'height', paperGrain:0, mapGrid:false,
+          sea:'#35485f', land:'#ccc5d0', landAccent:'#a2bfa6', landVariation:.44, trace:'#a9bfc1', major:'#f0e3cc' })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),
@@ -93,7 +109,15 @@
       style('04P', '半圈翻面交班', '圓盤快速沿側面滑行，接班後從中下段開始清掃。', 2384,
         { ...turnover, travelSeconds:1.2 }),
       style('04Q', '定點浮現', '翻到背面後，圓盤從清掃起點一邊長大、一邊推開碎片。', 2384,
-        { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8, turnoverFrontSlowdown:35 })
+        { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8, turnoverFrontSlowdown:35 }),
+      style('04R', '微調M', '小圓盤固定清掃正面，回程輕擠碎片，兩側保留礦物碎屑堆。', 2384,
+        { ...mineral, frontShare:85, sweepTime:1.25, returnTime:.8, returnNudge:.55, returnContactRadius:0,
+          sweepWidth:112, ballRadius:26, pushSpeed:440, lanes:5, cleaningMode:'front', cycleSeconds:18,
+          travelSeconds:2.8, flipSeconds:4, flipGather:2.2, flipRecovery:3.5, alignSeconds:1.8, dropSeconds:2.4,
+          turnoverArrival:'glide', turnoverAppearSeconds:.8, turnoverSweepTop:.46, turnoverSweepBottom:.86,
+          returnShare:36, returnSpeed:38, transferSpeed:83, gravity:47, depositHeight:.65, depositSpread:.43,
+          sideRetention:.36, collisionPasses:4, rotationPeriod:31, turnoverFrontSlowdown:0, tilt:-16, zoom:1.1,
+          autoRotate:true, planetLand:'#94ae84', planetHalo:'#639aae' })
     ],
     'nowhere-away-globe': [
       style('04H', '人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),
