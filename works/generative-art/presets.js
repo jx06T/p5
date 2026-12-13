@@ -81,7 +81,12 @@
       style('04N 沿邊換班', '礦物配色。換面時慢慢沿側面滑過，堆積分散在不同高度。', 2384,
         { ...mineral, cleaningMode:'alternate', cycleSeconds:14, travelSeconds:4.1, rotationPeriod:36.2, sideRetention:.27, depositHeight:.65, depositSpread:.36, gravity:52, returnShare:32 }),
       style('04O 翻轉回聚', '礦物配色。每輪垂直翻一圈，把沉積碎片帶回面中央。', 2384,
-        { ...mineral, cleaningMode:'flip', cycleSeconds:15, flipSeconds:4.6, flipGather:2.55, flipRecovery:4.2, sideRetention:.19, depositHeight:.72, depositSpread:.33, rotationPeriod:30 })
+        { ...mineral, cleaningMode:'flip', cycleSeconds:15, flipSeconds:4.6, flipGather:2.55, flipRecovery:4.2, sideRetention:.19, depositHeight:.72, depositSpread:.33, rotationPeriod:30 }),
+      style('04P 半圈翻面交班', '自動對準清理面，上下翻 180° 露出沉積面，讓碎片滑落後再讓圓盤跨面。', 2384,
+        { ...mineral, cleaningMode:'turnover', returnTime:.8, ballRadius:26, returnContactRadius:26,
+          cycleSeconds:22, rotationPeriod:24, alignSeconds:1.8, flipSeconds:3.5, dropSeconds:2.4,
+          travelSeconds:3.8, gravity:82, depositHeight:.68, depositSpread:.36, sideRetention:.13,
+          returnShare:18, pushSpeed:525, transferSpeed:113 })
     ],
     'nowhere-away-globe': [
       style('04H 人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),

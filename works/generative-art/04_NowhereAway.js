@@ -1,5 +1,5 @@
 
-// 沒有消失 v0.9 — 跨面行走、四面沉積及垂直翻轉
+// 沒有消失 v0.10 — 加入半圈翻面交班
 // p5.js 1.x / 2.x，無額外套件
 
 (() => {
@@ -36,6 +36,7 @@
     sweepTime: 1.25,
     returnTime: .65,
     returnNudge: .55,
+    returnContactRadius: 0,
     sweepWidth: 112,
     ballRadius: 32,
     discRadius: 10,
@@ -47,6 +48,8 @@
     flipSeconds: 4,
     flipGather: 2.2,
     flipRecovery: 3.5,
+    alignSeconds: 1.8,
+    dropSeconds: 2.4,
 
     // 物理與回流
     returnShare: 27,
@@ -123,6 +126,8 @@
   const diff = (a, b) =>
     ((b - a + LOOP * 1.5) % LOOP) - LOOP / 2;
 
+  const angleDelta = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
   function rng(s) {
     return () => {
       s = (
@@ -147,7 +152,8 @@
     paused = false;
 
     auto = C.autoRotate;
-    yaw = orbitYaw = FRONT_YAW;
+    yaw = FRONT_YAW;
+    orbitYaw = C.cleaningMode === 'turnover' ? 0 : FRONT_YAW;
     orbitStart = 0;
     cleaningFace = 0;
 
@@ -247,6 +253,7 @@
   }
 
   function cleanerRoute(t) {
+    if (C.cleaningMode === 'turnover') return turnoverRoute(t);
     if (C.cleaningMode === 'front') {
       const disc = worker(t);
       return { ...disc, u: disc.x, face: 0, flip: 0 };
@@ -274,10 +281,54 @@
     };
   }
 
-  function depositVelocity(p, speed) {
-    if (C.deposition === 'floor') return speed;
+  function turnoverRoute(t) {
+    const aimAt = C.cycleSeconds;
+    const flipAt = aimAt + C.alignSeconds;
+    const dropAt = flipAt + C.flipSeconds;
+    const travelAt = dropAt + C.dropSeconds;
+    const period = travelAt + C.travelSeconds;
+    const cycle = Math.floor(t / period);
+    const age = t - cycle * period;
+    const parity = cycle % 2;
+    const face = parity * 2;
+    const pitch = parity * Math.PI;
+    // Opposite faces are swapped by the preceding half-turn, so this heading
+    // brings the active face into view in either orientation.
+    const alignedYaw = FRONT_YAW + face * Math.PI / 2 + pitch;
+    const orbitSpeed = TAU / C.rotationPeriod;
+    if (age < aimAt) {
+      const disc = worker(age);
+      return { ...disc, u: face * L + disc.x, face, flip: pitch,
+        cameraYaw: alignedYaw + age * orbitSpeed, stage: 'sweep' };
+    }
+
+    const start = worker(aimAt);
+    const still = { ...start, u: face * L + start.x, face, active: false, transition: true };
+    if (age < flipAt) {
+      const fromYaw = alignedYaw + aimAt * orbitSpeed;
+      const heading = fromYaw + angleDelta(fromYaw, alignedYaw) * ease((age - aimAt) / C.alignSeconds);
+      return { ...still, flip: pitch, cameraYaw: heading, stage: 'align' };
+    }
+    if (age < dropAt) {
+      const turn = Math.PI * ease((age - flipAt) / C.flipSeconds);
+      return { ...still, flip: pitch + turn, cameraYaw: alignedYaw, stage: 'flip' };
+    }
+    if (age < travelAt) {
+      return { ...still, flip: pitch + Math.PI, cameraYaw: alignedYaw, stage: 'drop' };
+    }
+
+    const q = ease((age - travelAt) / C.travelSeconds);
+    const end = worker(0);
+    const u = wrap(mix(still.u, (face + 2) * L + end.x, q));
+    return { ...still, u, x: u % L, y: mix(start.y, end.y, q), flip: pitch + Math.PI,
+      cameraYaw: alignedYaw + .34 * Math.sin(q * Math.PI), stage: 'travel' };
+  }
+
+  function depositVelocity(p, speed, down) {
+    if (C.deposition === 'floor') return speed * down;
     const height = clamp(C.depositHeight + (p.layer - .5) * C.depositSpread, .15, .92);
-    return clamp((height * L - p.v) * .92, -speed, speed);
+    const target = (down === 1 ? height : .5 + (height - .5) * down) * L;
+    return clamp((target - p.v) * .92, -speed, speed);
   }
 
   // =====================================
@@ -427,7 +478,7 @@
     const dy = p.v - disc.y;
     if (dx * moveX + dy * moveY <= 0) return;
 
-    const contact = C.discRadius + p.r;
+    const contact = (C.returnContactRadius || C.discRadius) + p.r;
     const distanceSquared = dx * dx + dy * dy;
     if (distanceSquared >= contact * contact) return;
 
@@ -452,7 +503,9 @@
     const moveX = w.x - previous.x;
     const moveY = w.y - previous.y;
     const returning = !w.active && !w.transition && !previous.transition && previousFace === cleaningFace;
-    const returnLimit = returning ? C.returnNudge * Math.hypot(moveX, moveY) : 0;
+    const nudge = C.returnNudge && C.returnContactRadius ? 1 + C.returnNudge : C.returnNudge;
+    const returnLimit = returning ? nudge * Math.hypot(moveX, moveY) : 0;
+    const down = C.cleaningMode === 'turnover' ? Math.cos(w.flip) : 1;
 
     for (const p of P) {
 
@@ -513,9 +566,9 @@
 
         if (!p.returning && p.parking < C.sideRetention) {
           tx = clamp((H - x) * .53, -C.transferSpeed, C.transferSpeed);
-          ty = depositVelocity(p, C.gravity * .58);
+          ty = depositVelocity(p, C.gravity * .58, down);
         } else {
-          ty = depositVelocity(p, C.gravity * .42);
+          ty = depositVelocity(p, C.gravity * .42, down);
         }
 
       // ---------------------------------
@@ -538,10 +591,10 @@
               C.transferSpeed
             );
 
-        ty = depositVelocity(p, C.gravity);
+        ty = depositVelocity(p, C.gravity, down);
       }
 
-      if (w.flip || w.gather) {
+      if (C.cleaningMode === 'flip' && (w.flip || w.gather)) {
         ty = mix(ty * Math.cos(w.flip), (H - p.v) * C.flipGather, w.gather);
       }
 
@@ -745,7 +798,7 @@
 
   function resumeOrbit() {
     if (auto) return;
-    orbitYaw = yaw;
+    orbitYaw = C.cleaningMode === 'turnover' ? angleDelta(cleaner.cameraYaw, yaw) : yaw;
     orbitStart = elapsed;
     auto = true;
   }
@@ -757,7 +810,12 @@
   function render() {
 
     if (auto) {
-      yaw = (orbitYaw + (elapsed - orbitStart) * TAU / C.rotationPeriod) % TAU;
+      const since = elapsed - orbitStart;
+      if (C.cleaningMode === 'turnover') {
+        yaw = cleaner.cameraYaw + orbitYaw * (1 - ease(clamp(since / C.alignSeconds, 0, 1)));
+      } else {
+        yaw = (orbitYaw + since * TAU / C.rotationPeriod) % TAU;
+      }
     }
 
     if (isGlobe) {
@@ -771,6 +829,10 @@
     let current = '';
     if (C.cleaningMode === 'alternate') {
       current = cleaner.transition ? '｜跨面行走' : cleaningFace ? '｜清理背面' : '｜清理正面';
+    } else if (C.cleaningMode === 'turnover') {
+      const labels = { sweep: cleaningFace ? '清理背面' : '清理正面', align: '對準清理面',
+        flip: '上下翻半圈', drop: '碎片滑落', travel: '圓盤跨面' };
+      current = '｜' + labels[cleaner.stage];
     } else if (cleaner.flip) current = '｜垂直翻轉';
     P5Hub.report(
       '正面 ' + counts[0] + '｜背面 ' + counts[2] +
@@ -905,6 +967,7 @@
       ['ballRadius', '推動半徑（px）', 16, 55, 1],
       ['sweepTime', '向外掃動時間（秒）', .4, 5, .05],
       ['returnTime', '返回時間（秒）', .2, 3, .05],
+      ['returnContactRadius', '回程碰撞半徑（0 隨圓盤）', 0, 55, 1],
       ['returnNudge', '回程擠開強度', 0, 1, .05],
       ['sweepWidth', '推動範圍寬度（px）', 35, 180, 5],
       ['pushSpeed', '推動速度（px／秒）', 80, 800, 10],
@@ -924,12 +987,15 @@
       ['sideRetention', '左右側面保留比例', 0, .55, .01]
     ],
     '週期': [
-      ['cleaningMode', '清理方式', [['front', '固定正面'], ['alternate', '滑行換面'], ['flip', '垂直翻轉']]],
+      ['cleaningMode', '清理方式', [['front', '固定正面'], ['alternate', '滑行換面'], ['flip', '垂直翻轉'],
+        ...(isGlobe ? [] : [['turnover', '半圈翻面交班']])]],
       ['cycleSeconds', '每輪清掃（秒）', 5, 90, .5],
       ['travelSeconds', '跨面滑行（秒）', 1, 9, .1],
       ['flipSeconds', '垂直翻轉（秒）', 2, 10, .1],
       ['flipGather', '翻轉時向中段回聚', 0, 5, .1],
-      ['flipRecovery', '翻後回聚維持（秒）', .5, 10, .1]
+      ['flipRecovery', '翻後回聚維持（秒）', .5, 10, .1],
+      ['alignSeconds', '翻前對準（秒）', .5, 8, .1],
+      ['dropSeconds', '翻後滑落（秒）', 0, 10, .1]
     ],
     '鏡頭': [
       ['rotationPeriod', '旋轉一圈（秒）', 6, 90, .5],
@@ -948,6 +1014,11 @@
   function faceCamera(angle) {
     auto = false;
     yaw = angle;
+  }
+
+  function viewFace(angle) {
+    const inverted = C.cleaningMode === 'turnover' && Math.cos(cleaner.flip) < 0;
+    faceCamera(angle + (inverted ? Math.PI : 0));
   }
 
   // =====================================
@@ -972,8 +1043,8 @@
       validate: () => { C.maxSize = Math.max(C.minSize, C.maxSize); },
       setPaused: value => { paused = value; },
       actions: [
-        { id: 'front', label: '看正面', run: () => faceCamera(FRONT_YAW) },
-        { id: 'back', label: '看背面', run: () => faceCamera(Math.PI + FRONT_YAW) },
+        { id: 'front', label: '看正面', run: () => viewFace(FRONT_YAW) },
+        { id: 'back', label: '看背面', run: () => viewFace(Math.PI + FRONT_YAW) },
         { id: 'auto', label: '自動旋轉', run: resumeOrbit }
       ]
     });
