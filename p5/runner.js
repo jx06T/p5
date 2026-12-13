@@ -15,6 +15,7 @@
   const storageKey = work && 'p5-hub:v1:settings:' + work.id;
 
   let sketch, defaults, fields, canvas, seed;
+  let seedOverride = P5HubParseSeed(query.get('seed'));
   let paused = false;
   let presenting = false;
   let zoom = 100;
@@ -64,16 +65,12 @@
     sketch.validate?.();
   }
 
-  function validSeed(value) {
-    return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
-  }
-
   function freshSeed() {
     return Math.floor(Math.random() * 0x100000000);
   }
 
   function state() {
-    return { values: sketch.settings, seed, paused };
+    return { values: sketch.settings, seed, seedOverride, paused };
   }
 
   function setPaused(value) {
@@ -84,10 +81,30 @@
   }
 
   function restart(command, values, inputSeed) {
-    if (command === 'defaults' || command === 'load-preset') Object.assign(sketch.settings, defaults);
-    if (command !== 'defaults') applyValues(values);
-    if (command === 'new-seed') seed = freshSeed();
-    else if (validSeed(inputSeed)) seed = inputSeed;
+    const requestedSeed = P5HubParseSeed(inputSeed);
+    switch (command) {
+      case 'load-preset':
+        Object.assign(sketch.settings, defaults);
+        applyValues(values);
+        seed = seedOverride ?? requestedSeed ?? seed;
+        break;
+      case 'defaults':
+        Object.assign(sketch.settings, defaults);
+        break;
+      case 'apply':
+        applyValues(values);
+        if (requestedSeed !== undefined && requestedSeed !== seed) seed = seedOverride = requestedSeed;
+        break;
+      case 'new-seed': {
+        const nextSeed = freshSeed();
+        seed = seedOverride = nextSeed === seed ? (seed + 1) >>> 0 : nextSeed;
+        break;
+      }
+      case 'preset-seed':
+        seedOverride = undefined;
+        seed = requestedSeed ?? seed;
+        break;
+    }
     sketch.reset(seed);
     setPaused(false);
     notify('settings', { ...state(), command });
@@ -149,6 +166,7 @@
         break;
       case 'apply':
       case 'new-seed':
+      case 'preset-seed':
       case 'defaults':
         restart(data.command, data.values, data.seed);
         break;
@@ -176,7 +194,7 @@
       const presetId = query.get('preset');
       const builtIn = window.P5ArtStyles?.[work.id]?.find(preset => preset.id === presetId);
       const saved = builtIn ?? loadSettings();
-      seed = validSeed(saved.seed) ? saved.seed : freshSeed();
+      seed = seedOverride ?? P5HubParseSeed(saved.seed) ?? freshSeed();
       applyValues(saved.values);
       sketch.reset(seed);
       canvas = sketch.canvas;
@@ -190,7 +208,7 @@
         actions: sketch.actions?.map(({ id, label, hidden }) => ({ id, label, hidden })) ?? [],
         seek: Boolean(sketch.seek)
       });
-      if (!builtIn) saveSettings();
+      if (!builtIn && seedOverride === undefined) saveSettings();
     },
     pause: setPaused,
     settingsChanged(patch) {

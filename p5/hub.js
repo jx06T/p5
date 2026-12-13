@@ -25,6 +25,7 @@
   let presetGroups = [];
   let presetPage = 0;
   let activePreset;
+  let seedOverride;
   let loadingPreset;
   let queuedPreset;
   let presetFrame = 0;
@@ -92,6 +93,8 @@
     current.searchParams.set('work', work.id);
     if (activePreset?.id) current.searchParams.set('preset', activePreset.id);
     else current.searchParams.delete('preset');
+    if (seedOverride !== undefined) current.searchParams.set('seed', seedOverride);
+    else current.searchParams.delete('seed');
     if (presenting) current.searchParams.set('present', '1');
     else current.searchParams.delete('present');
     if (current.href === location.href) return;
@@ -324,9 +327,10 @@
     $('pause').setAttribute('aria-pressed', value);
   }
 
-  function selectWork(id, presetId) {
+  function selectWork(id, presetId, requestedSeed) {
     work = P5HubWorks.find(item => item.id === id) ?? P5HubWorks[0];
     activePreset = findBuiltInPreset(presetId);
+    seedOverride = P5HubParseSeed(requestedSeed);
     workSelect.value = work.id;
     channel = String(performance.now());
     meta = draft = undefined;
@@ -356,6 +360,7 @@
     viewer.title = work.title + '｜作品預覽';
     const previewParams = new URLSearchParams({ id: work.id, channel });
     if (activePreset) previewParams.set('preset', activePreset.id);
+    if (seedOverride !== undefined) previewParams.set('seed', seedOverride);
     viewer.src = 'template.html?' + previewParams;
     updateLocation();
   }
@@ -415,6 +420,7 @@
     meta = data;
     draft = { ...data.values };
     activePreset = findBuiltInPreset(data.presetId);
+    seedOverride = data.seedOverride;
     updateLocation();
     $('pause').disabled = $('screenshot').disabled = false;
     updatePause(data.paused);
@@ -423,6 +429,7 @@
     $('progress-wrap').hidden = !data.seek;
     $('progress').value = 0;
     $('seed').value = data.seed;
+    $('preset-seed').hidden = !activePreset || seedOverride === undefined;
     const groups = [...new Set(data.fields.map(field => field.group))];
     category.replaceChildren(...groups.map(group => new Option(group, group)));
     page = 0;
@@ -458,9 +465,6 @@
       case 'fit':
         setZoom(100, true);
         break;
-      case 'new-seed':
-        command('new-seed', { values: draft });
-        break;
       default:
         command(id);
     }
@@ -484,14 +488,14 @@
         setupControls(data);
         break;
       case 'settings': {
-        const modified = data.seed !== meta.seed ||
-          Object.entries(data.values).some(([key, value]) => value !== meta.values[key]);
+        const modified = Object.entries(data.values).some(([key, value]) => value !== meta.values[key]);
         meta.seed = data.seed;
         meta.values = data.values;
+        seedOverride = data.seedOverride;
         if (data.patch) {
           for (const id of data.patch) draft[id] = data.values[id];
         } else {
-          draft = { ...data.values };
+          if (data.command !== 'new-seed' && data.command !== 'preset-seed') draft = { ...data.values };
           $('seed').value = data.seed;
           $('notice').textContent = '';
         }
@@ -499,16 +503,16 @@
         if (data.command === 'load-preset' && loadingPreset) {
           activePreset = loadingPreset;
           loadingPreset = undefined;
-          updateLocation();
           announcePreset();
           syncPresetButtons();
           schedulePreset();
         } else if (modified) {
           activePreset = undefined;
-          updateLocation();
           announcePreset();
           syncPresetButtons();
         }
+        $('preset-seed').hidden = !activePreset || seedOverride === undefined;
+        updateLocation();
         if (!form.hidden) showFields();
         break;
       }
@@ -554,7 +558,10 @@
   $('prev').addEventListener('click', () => { page--; showFields(); });
   $('next').addEventListener('click', () => { page++; showFields(); });
   $('progress').addEventListener('input', () => command('seek', { value: $('progress').valueAsNumber / 1000 }));
-  $('new-seed').addEventListener('click', () => command('new-seed', { values: draft }));
+  $('new-seed').addEventListener('click', () => command('new-seed'));
+  $('preset-seed').addEventListener('click', () => {
+    if (activePreset && !loadingPreset && !queuedPreset) command('preset-seed', { seed: activePreset.seed });
+  });
   $('defaults').addEventListener('click', () => command('defaults'));
   presetToggle.addEventListener('click', () => {
     viewPresets = presetForm.hidden;
@@ -589,7 +596,7 @@
     const focused = document.activeElement;
     showPresetPage(0, presetList.contains(focused) ? focused.dataset.preset : '');
   }).observe(presetList);
-  selectWork(initial.get('work'), initial.get('preset'));
+  selectWork(initial.get('work'), initial.get('preset'), initial.get('seed'));
   if (presenting) setPresentation(true);
   else showPanel();
 })();

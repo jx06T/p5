@@ -11,6 +11,11 @@ window.P5HubWorks = [
     file: '../works/generative-art/04_NowhereAway.js', dependencies: ['../works/generative-art/04_GlobeRenderer.js'] }
 ];
 
+window.P5HubParseSeed = value => {
+  if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
+  return Number.isInteger(value) && value >= 0 && value <= 0xffffffff ? value : undefined;
+};
+
 window.P5HubKey = event => {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
       event.target.closest?.('input,select,textarea,[contenteditable]')) return null;

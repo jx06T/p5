@@ -211,6 +211,7 @@ iframe {
   align-items: center;
 }
 #progress-wrap { grid-template-columns: auto minmax(0, 1fr); }
+.seed-row:has(#preset-seed:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 7rem) auto; }
 #progress { width: 100%; min-height: 1.4rem; accent-color: var(--accent); margin: 0; }
 .pagination { grid-template-columns: minmax(0, 1fr) auto auto auto; }
 
