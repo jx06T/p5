@@ -69,6 +69,7 @@
     // 鏡頭
     rotationPeriod: 24,
     turnoverFrontSlowdown: 0,
+    orbitResumeSeconds: 1,
     tilt: -16,
     zoom: 1.10,
     autoRotate: true,
@@ -110,7 +111,9 @@
   let yaw = FRONT_YAW;
   let orbitYaw = FRONT_YAW;
   let orbitStart = 0;
+  let orbitRecovery = 0;
   let auto = true;
+  let orbitDrag;
 
   let cleaner, globeRenderer;
   let cleaningFace = 0;
@@ -160,6 +163,8 @@
     yaw = FRONT_YAW;
     orbitYaw = C.cleaningMode === 'turnover' ? 0 : FRONT_YAW;
     orbitStart = 0;
+    orbitRecovery = 0;
+    orbitDrag = undefined;
     cleaningFace = 0;
 
     for (let i = 0; i < C.count; i++) {
@@ -826,11 +831,15 @@
   }
 
   function resumeOrbit() {
-    if (auto) return;
+    if (auto || orbitDrag) return;
     orbitYaw = yaw;
+    orbitRecovery = C.orbitResumeSeconds * .5;
     if (C.cleaningMode === 'turnover') {
-      const delta = angleDelta(yaw, cleaner.cameraYaw);
-      orbitYaw = Math.abs(delta) < 1e-6 ? 0 : -((delta + TAU) % TAU);
+      const distance = Math.abs(angleDelta(yaw, cleaner.cameraYaw));
+      orbitRecovery = C.orbitResumeSeconds * mix(.5, 1, distance / Math.PI);
+      // Choose the nearest equivalent angle to the moving camera's rejoin point.
+      const target = turnoverRoute(elapsed + orbitRecovery).cameraYaw;
+      orbitYaw = target + angleDelta(target, yaw);
     }
     orbitStart = elapsed;
     auto = true;
@@ -844,11 +853,13 @@
 
     if (auto) {
       const since = elapsed - orbitStart;
+      const progress = orbitRecovery ? clamp(since / orbitRecovery, 0, 1) : 1;
       if (C.cleaningMode === 'turnover') {
-        const catchUpSeconds = Math.max(C.alignSeconds, -orbitYaw / .52);
-        yaw = cleaner.cameraYaw + orbitYaw * (1 - ease(clamp(since / catchUpSeconds, 0, 1)));
+        yaw = mix(orbitYaw, cleaner.cameraYaw, ease(progress));
       } else {
-        yaw = (orbitYaw + since * TAU / C.rotationPeriod) % TAU;
+        // The initial speed ramp starts at rest and ends at the normal orbit speed.
+        const travel = since - orbitRecovery * progress * (1 - progress / 2);
+        yaw = (orbitYaw + travel * TAU / C.rotationPeriod) % TAU;
       }
     }
 
@@ -1043,6 +1054,7 @@
     '鏡頭': [
       ['rotationPeriod', '旋轉一圈（秒）', 6, 90, .5],
       ...(isGlobe ? [] : [['turnoverFrontSlowdown', '交班清掃面減速（%）', 0, 70, 5]]),
+      ['orbitResumeSeconds', '旋轉接回最長時間（秒）', .3, 2, .05],
       ['tilt', '俯視角度（°）', -40, 15, 1],
       ['zoom', '物件鏡頭倍率', .6, 1.3, .05],
       ['autoRotate', '播放時自動旋轉']
@@ -1057,6 +1069,7 @@
 
   function faceCamera(angle) {
     auto = false;
+    if (orbitDrag) orbitDrag.resume = false;
     yaw = angle;
   }
 
@@ -1093,48 +1106,39 @@
       ]
     });
 
-    // 滑鼠拖曳旋轉立方體
-    let dragging = false;
-    let last = 0;
-
     canvas.style.touchAction = 'none';
-
-    canvas.addEventListener(
-      'pointerdown',
-      e => {
-
-        dragging = true;
-
-        last = e.clientX;
-
-        auto = false;
-
-        canvas.setPointerCapture(e.pointerId);
-      }
-    );
-
-    canvas.addEventListener(
-      'pointermove',
-      e => {
-
-        if (dragging) {
-
-          yaw += (e.clientX - last) * .009;
-
-          last = e.clientX;
+    canvas.addEventListener('pointerdown', event => {
+      if (orbitDrag || !event.isPrimary || event.button !== 0) return;
+      orbitDrag = { id: event.pointerId, x: event.clientX, resume: auto };
+      canvas.setPointerCapture(event.pointerId);
+    });
+    canvas.addEventListener('pointermove', event => {
+      if (orbitDrag?.id !== event.pointerId || orbitDrag.x === event.clientX) return;
+      auto = false;
+      yaw += (event.clientX - orbitDrag.x) * .009;
+      orbitDrag.x = event.clientX;
+    });
+    const endOrbitDrag = event => {
+      if (!orbitDrag || (event.type !== 'blur' && orbitDrag.id !== event.pointerId)) return;
+      const resume = orbitDrag.resume;
+      orbitDrag = undefined;
+      if (resume) resumeOrbit();
+    };
+    canvas.addEventListener('pointerup', endOrbitDrag);
+    canvas.addEventListener('pointercancel', endOrbitDrag);
+    canvas.addEventListener('lostpointercapture', event => {
+      if (orbitDrag?.id !== event.pointerId || canvas.hasPointerCapture(event.pointerId)) return;
+      if (event.buttons) {
+        try {
+          canvas.setPointerCapture(event.pointerId);
+          if (canvas.hasPointerCapture(event.pointerId)) return;
+        } catch {
+          // The pointer may have ended before capture loss was delivered.
         }
       }
-    );
-
-    canvas.addEventListener(
-      'pointerup',
-      () => dragging = false
-    );
-
-    canvas.addEventListener(
-      'pointercancel',
-      () => dragging = false
-    );
+      endOrbitDrag(event);
+    });
+    window.addEventListener('blur', endOrbitDrag);
   };
 
   // =====================================
