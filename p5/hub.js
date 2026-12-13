@@ -1,6 +1,7 @@
 'use strict';
 
 (() => {
+  const initial = new URLSearchParams(location.search);
   const $ = id => document.getElementById(id);
   const viewer = $('viewer');
   const workSelect = $('work');
@@ -30,7 +31,7 @@
   let pageSize = 0;
   let zoom = 100;
   let pan = false;
-  let presenting = false;
+  let presenting = initial.get('present') === '1';
   let panelOpen = matchMedia('(min-width: 701px) and (min-height: 320px)').matches;
   const origin = location.protocol === 'file:' ? 'null' : location.origin;
   const target = origin === 'null' ? '*' : origin;
@@ -84,11 +85,13 @@
     return builtInPresets().find(preset => preset.id === id?.toUpperCase());
   }
 
-  function updateLocation(presetId) {
+  function updateLocation() {
     const current = new URL(location.href);
     current.searchParams.set('work', work.id);
-    if (presetId) current.searchParams.set('preset', presetId);
+    if (activePreset?.id) current.searchParams.set('preset', activePreset.id);
     else current.searchParams.delete('preset');
+    if (presenting) current.searchParams.set('present', '1');
+    else current.searchParams.delete('present');
     if (current.href === location.href) return;
     try {
       history.replaceState(history.state, '', current.href);
@@ -273,6 +276,7 @@
     document.body.classList.toggle('presenting', presenting);
     showPanel();
     syncPreview();
+    updateLocation();
     if (presenting) viewer.focus();
     else $('present').focus();
   }
@@ -284,7 +288,7 @@
 
   function selectWork(id, presetId) {
     work = P5HubWorks.find(item => item.id === id) ?? P5HubWorks[0];
-    const initialPreset = findBuiltInPreset(presetId);
+    activePreset = findBuiltInPreset(presetId);
     workSelect.value = work.id;
     channel = String(performance.now());
     meta = draft = undefined;
@@ -304,7 +308,7 @@
     $('progress-wrap').hidden = true;
     presetName.value = '';
     presetFeedback.textContent = '';
-    activePreset = loadingPreset = queuedPreset = undefined;
+    loadingPreset = queuedPreset = undefined;
     presetGroups = [];
     presetPage = 0;
     cancelAnimationFrame(presetFrame);
@@ -313,9 +317,9 @@
     updatePause(false);
     viewer.title = work.title + '｜作品預覽';
     const previewParams = new URLSearchParams({ id: work.id, channel });
-    if (initialPreset) previewParams.set('preset', initialPreset.id);
+    if (activePreset) previewParams.set('preset', activePreset.id);
     viewer.src = 'template.html?' + previewParams;
-    updateLocation(initialPreset?.id);
+    updateLocation();
   }
 
   function showFields() {
@@ -373,7 +377,7 @@
     meta = data;
     draft = { ...data.values };
     activePreset = findBuiltInPreset(data.presetId);
-    updateLocation(activePreset?.id);
+    updateLocation();
     $('pause').disabled = $('screenshot').disabled = false;
     updatePause(data.paused);
     $('screenshot').title = 'S · PNG ' + data.width + ' × ' + data.height;
@@ -457,7 +461,7 @@
         if (data.command === 'load-preset' && loadingPreset) {
           activePreset = loadingPreset;
           loadingPreset = undefined;
-          updateLocation(activePreset.id);
+          updateLocation();
           announcePreset();
           syncPresetButtons();
           schedulePreset();
@@ -545,7 +549,7 @@
     const focused = document.activeElement;
     showPresetPage(0, presetList.contains(focused) ? focused.dataset.preset : '');
   }).observe(presetList);
-  showPanel();
-  const initial = new URLSearchParams(location.search);
   selectWork(initial.get('work'), initial.get('preset'));
+  if (presenting) setPresentation(true);
+  else showPanel();
 })();
