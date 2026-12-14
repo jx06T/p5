@@ -144,9 +144,9 @@
           lineWidth:.52, opacity:.6, majorStrength:1.15 }),
       style('03R', '灰藍退白', '灰藍海與淡紫群島沿用微調 i3。水位升至末段，海面逐漸漂白。', 1335841377,
         { ...slateCoast, whitening:1, whiteningStart:.57 }),
-      style('03S', '粉砂白岸', '保留粉砂色與漂白收尾，使用微調 i3 的細線與間距，線間留出海面的底色。', 1335841377,
+      style('03S', '粉砂白岸', '保留粉砂色與漂白收尾，從細線開始記錄潮位，再按微調 i3 的間距加入主線。', 1335841377,
         { ...slateCoast, sea:siltCoast.sea, land:siltCoast.land, landAccent:siltCoast.landAccent,
-          trace:siltCoast.trace, major:siltCoast.major, whitening:1, whiteningStart:.57 })
+          trace:siltCoast.trace, major:siltCoast.major, whitening:1, whiteningStart:.57, thinOuterContour:true })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),

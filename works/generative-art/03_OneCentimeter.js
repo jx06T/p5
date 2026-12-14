@@ -49,6 +49,7 @@
     lineWidth: 0.65,
 
     majorEvery: 6,
+    thinOuterContour: false,
     majorStrength: 2,
     contourStyle: 'solid',
     traceSpacing: 'height',
@@ -532,7 +533,7 @@
     const G = C.grid;
     const step = S / (G - 1);
 
-    const major = k % C.majorEvery === 0;
+    const major = k % C.majorEvery === 0 && !(k === 0 && C.thinOuterContour);
     const style = C.contourStyle;
     const inset = style === 'inset';
 
@@ -785,6 +786,7 @@
       ['opacity', '痕跡透明度', .02, 1, .02],
       ['lineWidth', '痕跡線寬（px）', .2, 3, .1],
       ['majorEvery', '主輪廓間隔', 1, 30, 1],
+      ['thinOuterContour', '最外圈用細線'],
       ['majorStrength', '主輪廓強度', 1, 4, .1]
     ],
     '配色': [
