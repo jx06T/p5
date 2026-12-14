@@ -35,6 +35,14 @@
     contourStyle:'solid', traceSpacing:'height', paperGrain:0, mapGrid:false,
     sea:'#35485f', land:'#ccc5d0', landAccent:'#a2bfa6', landVariation:.44, trace:'#a9bfc1', major:'#f0e3cc'
   };
+  const siltCoast = {
+    ...slateCoast, terrainPrint:'terraces', printStrength:.95, sea:'#eee5d6', land:'#ad5d4e',
+    landAccent:'#cf996c', trace:'#d49c84', major:'#8b554d', traces:12, opacity:.34
+  };
+  const denseSilt = {
+    ...siltCoast, traces:56, lineWidth:.4, opacity:.43, majorEvery:8, majorStrength:1.6,
+    outerFade:.87, whitening:1, whiteningStart:.57
+  };
   const turnoverAppear = { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8, turnoverFrontSlowdown:35 };
   const fineRings = { ...amberRings, coreDefinition:.78, ringHierarchy:.8, grainFlow:.84 };
   const matteCube = { ...turnoverAppear, studioFinish:true, studioLight:.86, studioShadow:.55, studioEdge:.9, person:'#142f37' };
@@ -62,7 +70,11 @@
       style('01K', '無聲譜頁', '零散的長短節拍逐張排齊，密密的譜記沉入一面石墨藍。', 40208,
         { ...warmPrint, motifStyle:'score', targetColor:'#46546a', colorCurve:.85, toneCollapse:.94 }),
       style('01L', '葉影標本', '朝向各異的葉片如標本散落，反覆翻印後，葉脈與輪廓一起淡入灰綠。', 40208,
-        { ...warmPrint, motifStyle:'frond', targetColor:'#67765d', toneCollapse:.95, detailCollapse:.9 })
+        { ...warmPrint, motifStyle:'frond', targetColor:'#67765d', toneCollapse:.95, detailCollapse:.9 }),
+      style('01M', '散貼收尾', '色彩與細節逐漸收斂，最後仍以歪斜、錯位的方式彼此覆蓋。', 40208,
+        { ...warmPrint, lateDisorder:.72 }),
+      style('01N', '精選版畫', '用波紋、輪花和葉影作主圖，減少干擾主圖的底紋與疊印。', 40208,
+        { ...warmPrint, motifStyle:'curated', paperFinish:.35, minRes:66, detailDelay:.54 })
     ],
     'scale-of-time': [
       style('02A', '原作・時間切片', '由疏至密的七色色帶與細纖維，保留原始節奏。', 2207),
@@ -119,11 +131,17 @@
         { ...slateCoast, terrainPrint:'relief', printStrength:.85, sea:'#254347', land:'#d7cdb7',
           landAccent:'#83a399', trace:'#547b7a', major:'#dbcba7', traces:20, opacity:.36 }),
       style('03N', '粉砂潮階', '暖白海面吞過陶土色群島，曾經露出的土地留下六層粉砂色階。', 1335841377,
-        { ...slateCoast, terrainPrint:'terraces', printStrength:.95, sea:'#eee5d6', land:'#ad5d4e',
-          landAccent:'#cf996c', trace:'#d49c84', major:'#8b554d', traces:12, opacity:.34 }),
+        siltCoast),
       style('03O', '潮汐織紋', '深靛海裡的淡青陸塊逐步讓位給水平細紋，紋路延續到原本的岸線為止。', 1335841377,
         { ...slateCoast, terrainPrint:'waterlines', printStrength:.95, sea:'#222c4b', land:'#c9dfce',
-          landAccent:'#acd1d4', trace:'#80b3bf', major:'#d8dfbd', traces:10, opacity:.35 })
+          landAccent:'#acd1d4', trace:'#80b3bf', major:'#d8dfbd', traces:10, opacity:.35 }),
+      style('03P', '粉砂細潮', '粉砂色階疊上更密的等高線。最外圈淡去，末期海面轉白。', 1335841377,
+        denseSilt),
+      style('03Q', '白紙潮線', '曾被淹過的地形只留下細灰線，線與線之間透出白底。', 1335841377,
+        { ...denseSilt, terrainPrint:'flat', trace:'#696560', major:'#696560',
+          lineWidth:.52, opacity:.6, majorStrength:1.15 }),
+      style('03R', '灰藍退白', '灰藍海與淡紫群島沿用微調 i3。水位升至末段，海面逐漸漂白。', 1335841377,
+        { ...slateCoast, whitening:1, whiteningStart:.57 })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),

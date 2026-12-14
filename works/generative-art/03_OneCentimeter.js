@@ -38,6 +38,10 @@
     coastSampling: 1,
     terrainPrint: 'flat',
     printStrength: .7,
+    outerFade: 0,
+    whitening: 0,
+    whiteningStart: .6,
+    white: '#faf8f3',
 
     // 歷史痕跡
     traces: 48,
@@ -443,6 +447,10 @@
     buildTerrainPrint();
   }
 
+  function traceWeight(progress) {
+    return mix(1 - C.outerFade, 1, Math.sqrt(progress));
+  }
+
   // The print is registered to the initial terrain. The moving shore mask uncovers it.
   function buildTerrainPrint() {
     drownedPrint = null;
@@ -484,7 +492,7 @@
         }
         const index = i * 4;
         for (let ch = 0; ch < 3; ch++) layer.data[index + ch] = mix(fine[ch], strong[ch], tone);
-        layer.data[index + 3] = 255 * coverage * C.printStrength * opacity;
+        layer.data[index + 3] = 255 * coverage * C.printStrength * opacity * traceWeight(t);
       }
     }
     g.putImageData(layer, 0, 0);
@@ -536,7 +544,8 @@
     hc.globalAlpha = clamp(
 
       C.opacity *
-      (major ? C.majorStrength : inset ? mix(.6, 1, k / C.traces) : 1),
+      (major ? C.majorStrength : inset ? mix(.6, 1, k / C.traces) : 1) *
+      traceWeight(clamp((h - levels[0]) / (levels[1] - levels[0] || 1), 0, 1)),
 
       0,
       1
@@ -710,6 +719,15 @@
     ctx.fillStyle = C.sea;
     ctx.fillRect(0, 0, S, S);
 
+    const fade = clamp((u - C.whiteningStart) / (1 - C.whiteningStart), 0, 1);
+    const white = C.whitening * fade * fade * (3 - 2 * fade);
+    if (white > 0) {
+      ctx.fillStyle = C.white;
+      ctx.globalAlpha = white;
+      ctx.fillRect(0, 0, S, S);
+      ctx.globalAlpha = 1;
+    }
+
     // 歷史痕跡
     if (showTrace) {
       exposed.clearRect(0, 0, S, S);
@@ -725,6 +743,13 @@
     ctx.imageSmoothingEnabled = true;
 
     ctx.drawImage(mask, 0, 0, S, S);
+    if (white > 0) {
+      // Keep a faint record of the drowned shore after the water turns white.
+      ctx.fillStyle = C.white;
+      ctx.globalAlpha = white * .32;
+      ctx.fillRect(0, 0, S, S);
+      ctx.globalAlpha = 1;
+    }
     if (paper) ctx.drawImage(paper, 0, 0);
 
     P5Hub.report('水位 ' + Math.round(f * 100) + '% ｜ ' + elapsed.toFixed(1) + ' 秒', u);
@@ -753,6 +778,7 @@
     '歷史痕跡': [
       ['terrainPrint', '地形印法', [['flat', '原作平塗'], ['relief', '側光浮雕'], ['terraces', '潮位分層'], ['waterlines', '水平水紋']]],
       ['printStrength', '地形印色強度', 0, 1, .05],
+      ['outerFade', '外圍痕跡淡化', 0, 1, .05],
       ['contourStyle', '等高線筆觸', [['solid', '連續線'], ['stipple', '點刻'], ['ribbon', '雙層暈邊'], ['engraved', '斷續刻線'], ['inset', '岸內細線']]],
       ['traceSpacing', '等高線間距依據', [['height', '水位'], ['area', '陸地面積']]],
       ['traces', '歷史輪廓間隔數', 5, 140, 1],
@@ -763,6 +789,9 @@
     ],
     '配色': [
       ['sea', '海洋'],
+      ['white', '末期白色'],
+      ['whitening', '末期變白強度', 0, 1, .05],
+      ['whiteningStart', '開始變白的進度', 0, .95, .05],
       ['land', '陸地'],
       ['landAccent', '島群副色'],
       ['landVariation', '島群色差', 0, 1, .05],

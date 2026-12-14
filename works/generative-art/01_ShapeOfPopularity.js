@@ -39,7 +39,8 @@
     scatter: .88,
     sizeVariation: .42,
     rotation: 12,
-    motion: 0.32
+    motion: 0.32,
+    lateDisorder: 0
   };
 
   let rnd, ctx, paper, pc;
@@ -117,6 +118,7 @@
     const accent = hue + accentOffset * (restricted ? .16 : 1);
     const dark = rnd() < .55;
     const paperLight = dark ? between(10, 25) : between(73, 88);
+    const curated = C.motifStyle === 'curated';
     const matte = C.paperFinish;
     const bg = 'hsl(' + hue + ' ' + mix(30, 19, matte) + '% ' + paperLight + '%)';
 
@@ -131,7 +133,7 @@
 
     // 版畫底紋的密度與方向獨立於上層構圖。
     g.fillStyle = dark ? '#fff' : '#182126';
-    g.globalAlpha = between(.06, .2) * mix(1, .47, matte);
+    g.globalAlpha = between(.06, .2) * mix(1, .47, matte) * (curated ? .6 : 1);
     const grain = integer(90, 480);
     const grainWidth = between(.55, 3.5);
     for (let i = 0; i < grain; i++) {
@@ -144,17 +146,17 @@
     const axis = between(0, TAU);
     for (let i = 0; i < layers; i++) {
       const motif = (primary + (i === 0 ? 0 : integer(1, 3))) % 4;
-      const distance = i === 0 ? between(0, 38) : between(28, 104);
+      const distance = i === 0 ? between(0, curated ? 23 : 38) : between(28, 104);
       const direction = axis + between(-1.3, 1.3) + i * TAU / layers;
-      const scale = i === 0 ? between(.71, 1.38) : between(.35, .86);
+      const scale = i === 0 ? between(curated ? .9 : .71, 1.38) : between(.35, .86);
       const ink = (i % 2 === 0 ? accent : hue) + between(-22, 22);
 
       g.save();
       g.translate(120 + distance * Math.cos(direction), 120 + distance * Math.sin(direction));
       g.rotate(between(0, TAU));
       g.scale(scale, scale * between(.56, 1.35));
-      g.globalAlpha = i === 0 ? between(.72, .96) : between(.28, .69) * mix(1, .64, matte);
-      drawMotif(g, motif, ink, dark, i === 0 ? matte : 0);
+      g.globalAlpha = i === 0 ? between(.72, .96) : between(.28, .69) * mix(1, .64, matte) * (curated ? .57 : 1);
+      drawMotif(g, motif, ink, dark, i === 0 ? (curated ? .85 : matte) : 0);
       g.restore();
     }
 
@@ -287,7 +289,8 @@
     const lobes = integer(3, 11);
     const width = between(.45, 1.7);
     const interval = integer(3, 8);
-    if (C.motifStyle !== 'classic') {
+    const curated = C.motifStyle === 'curated';
+    if (C.motifStyle !== 'classic' && !curated) {
       const ink = 'hsl(' + hue + ' 62% ' + (dark ? 79 : 28) + '%)';
       g.fillStyle = g.strokeStyle = ink;
       if (C.motifStyle === 'cut') drawCutPaper(g, motif, phase, lobes, warp);
@@ -295,6 +298,13 @@
       if (C.motifStyle === 'frond') drawFrond(g, motif, phase, lobes, twist);
       return;
     }
+    // The selected set uses waves, lobed rings and foliage.
+    if (curated && motif === 2) {
+      g.fillStyle = g.strokeStyle = 'hsl(' + hue + ' 53% ' + (dark ? 75 : 32) + '%)';
+      drawFrond(g, motif, phase, lobes, twist);
+      return;
+    }
+    if (curated && motif === 3) motif = lobes % 2;
     for (let k = 0; k < lines; k++) {
       const p = k / (lines - 1);
       const emphasis = k % interval === 0;
@@ -486,12 +496,13 @@
     const cell = S / C.grid;
 
     // 越到後期越規則
-    const j = C.jitter * (1 - u) * cell;
+    const disorder = 1 - u + C.lateDisorder * u;
+    const j = (C.jitter * disorder + .25 * C.lateDisorder * u) * cell;
 
-    const a = C.rotation * (1 - u) * Math.PI / 180;
-    const scatter = C.scatter * (1 - u * u);
-    const scale = 1 + between(-C.sizeVariation, C.sizeVariation) * (1 - u);
-    const size = cell * (1 + C.overlap * (1 - u)) * scale;
+    const a = C.rotation * disorder * Math.PI / 180;
+    const scatter = C.scatter * (1 - u * u + C.lateDisorder * u * u * .37);
+    const scale = 1 + between(-C.sizeVariation, C.sizeVariation) * disorder;
+    const size = cell * (1 + C.overlap * disorder) * scale;
     const margin = Math.min(S / 4, size * .28);
     const gridX = (id % C.grid + .5) * cell;
     const gridY = (Math.floor(id / C.grid) + .5) * cell;
@@ -634,11 +645,12 @@
       ['overlap', '初期重疊比例', 0, .7, .01],
       ['jitter', '格內偏移比例', 0, .5, .01],
       ['scatter', '自由落點強度', 0, 1, .01],
+      ['lateDisorder', '末期保留散貼', 0, 1, .05],
       ['sizeVariation', '初期尺寸差異', 0, .7, .01],
       ['rotation', '初期旋轉角度（°）', 0, 45, 1]
     ],
     '多樣性與衰減': [
-      ['motifStyle', '原創圖樣', [['classic', '原作線圖'], ['cut', '挖孔剪紙'], ['score', '節拍譜記'], ['frond', '葉影標本']]],
+      ['motifStyle', '原創圖樣', [['classic', '原作線圖'], ['cut', '挖孔剪紙'], ['score', '節拍譜記'], ['frond', '葉影標本'], ['curated', '波紋、輪花與葉影']]],
       ['novelty', '初期原創機率', 0, 1, .05],
       ['pressure', '流行回饋強度', 0, 6, .1],
       ['loss', '解析度保留比例', .4, 1, .01],
