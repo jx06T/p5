@@ -600,7 +600,7 @@
         pc = paper.getContext('2d');
 
         P5Hub.mount({
-            canvas, settings: cfg, groups, reset: rebuild,
+            canvas, settings: cfg, groups, reset: rebuild, loop: true,
             integers: ['years', 'texture'],
             setPaused: value => { paused = value; },
             actions: [{ id: 'finish', label: '完成', run: finish }]
@@ -612,18 +612,19 @@
     // =====================================
 
     window.draw = () => {
+        const seconds = Math.min(deltaTime, 100) / 1000;
 
         if (!paused) {
 
             elapsed = Math.min(
                 cfg.duration,
 
-                elapsed +
-                Math.min(deltaTime, 100) / 1000
+                elapsed + seconds
             );
         }
 
         render();
+        P5Hub.cycle(elapsed >= cfg.duration, seconds, cfg.bg);
     };
 
 })();

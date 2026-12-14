@@ -842,7 +842,7 @@
     exposed = cv(S, S).getContext('2d');
 
     P5Hub.mount({
-      canvas, settings: C, groups, reset, seek,
+      canvas, settings: C, groups, reset, seek, loop: true,
       integers: ['grid', 'islands', 'largeIslands', 'traces', 'majorEvery'],
       setPaused: value => { paused = value; },
       actions: [
@@ -856,6 +856,7 @@
   };
 
   window.draw = () => {
+    const seconds = Math.min(deltaTime, 100) / 1000;
 
     if (!paused) {
 
@@ -863,12 +864,12 @@
 
         C.duration,
 
-        elapsed +
-        Math.min(deltaTime, 100) / 1000
+        elapsed + seconds
       );
     }
 
     render();
+    P5Hub.cycle(elapsed >= C.duration, seconds, C.sea);
   };
 
 })();

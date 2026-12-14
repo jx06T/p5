@@ -5,6 +5,7 @@
 (() => {
   const S = 960;
   const TAU = Math.PI * 2;
+  const BACKGROUND = '#182126';
 
   // =====================================
   // 可自訂參數
@@ -46,7 +47,7 @@
   let rnd, ctx, paper, pc;
   let slots, deck, pending, locked, finalGrid;
   let time, next, paused;
-  let serial;
+  let serial, finalPrints;
 
   function rng(s) {
     return () => {
@@ -491,6 +492,7 @@
     finalGrid ||= u >= 1;
 
     const id = deck.pop();
+    if (u >= 1) finalPrints++;
     const source = choose(u);
     const art = !locked && C.convergeBy !== 'image' ? tintPrint(source, u ** C.colorCurve, u) : source;
     const cell = S / C.grid;
@@ -582,6 +584,7 @@
     pending = [];
     locked = null;
     finalGrid = false;
+    finalPrints = 0;
     baseHue = getHue(hexChannels(C.baseColor));
     targetInk = hexChannels(C.targetColor);
     inkLight = clamp(lightness(...targetInk), .05, .95);
@@ -590,7 +593,7 @@
     next = 0;
     paused = false;
 
-    pc.fillStyle = '#182126';
+    pc.fillStyle = BACKGROUND;
     pc.fillRect(0, 0, S, S);
   }
 
@@ -689,7 +692,7 @@
     pc = paper.getContext('2d');
 
     P5Hub.mount({
-      canvas, settings: C, groups, reset,
+      canvas, settings: C, groups, reset, loop: true,
       integers: ['grid', 'minRes', 'inkBands'],
       setPaused: value => { paused = value; },
       actions: [{ id: 'finish', label: '最終畫面', run: finish }]
@@ -697,10 +700,12 @@
   };
 
   window.draw = () => {
+    const seconds = Math.min(deltaTime, 100) / 1000;
+    const looping = C.loopMode !== 'off';
 
     if (!paused) {
 
-      time += Math.min(deltaTime, 100) / 1000;
+      time += seconds;
 
       const u = clamp(time / C.duration, 0, 1);
 
@@ -713,7 +718,7 @@
       let n = 0;
 
       // 不斷產出新的作品
-      while (time >= next && n++ < 30) {
+      while (time >= next && n++ < 30 && (!looping || finalPrints < slots.length)) {
 
         spawn(u);
 
@@ -731,6 +736,7 @@
     }
 
     render();
+    P5Hub.cycle(finalPrints >= slots.length && !pending.length, seconds, BACKGROUND);
 
     const families = new Set(slots.filter(Boolean).map(p => p.family)).size;
     P5Hub.report(

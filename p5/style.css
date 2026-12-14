@@ -118,7 +118,7 @@ iframe {
   gap: .35rem;
 }
 #panel:has(#presets:not([hidden])) #notice { grid-row: 3; }
-#preset-export {
+#preset-export, #video-export {
   width: min(34rem, calc(100% - 1.5rem));
   max-height: calc(100% - 1.5rem);
   margin: auto;
@@ -128,9 +128,23 @@ iframe {
   background: var(--surface);
   color: inherit;
 }
-#preset-export::backdrop { background: #0009; }
-#preset-export h2 { margin: 0; font-size: 1.1rem; }
-#preset-export p { margin: .45rem 0; }
+#preset-export::backdrop, #video-export::backdrop { background: #0009; }
+#preset-export h2, #video-export h2 { margin: 0; font-size: 1.1rem; }
+#preset-export p, #video-export p { margin: .45rem 0; }
+#video-export p, .video-fields label { color: var(--muted); font-size: .88rem; }
+.video-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.video-fields label { display: grid; gap: .2rem; }
+.video-fields input { width: 100%; padding: .25rem .4rem; }
+#video-progress { width: 100%; accent-color: var(--accent); }
+#video-download { color: var(--accent); padding: .25rem .45rem; }
+.video-renderer {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 #preset-export-text {
   display: block;
   width: 100%;

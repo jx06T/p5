@@ -343,6 +343,7 @@
       // Use fit-to-window when there is no stored preference.
     }
     $('pause').disabled = $('screenshot').disabled = true;
+    $('video').disabled = true;
     $('work-title').textContent = work.title;
     $('status').textContent = '載入作品中…';
     $('notice').textContent = '';
@@ -423,6 +424,7 @@
     seedOverride = data.seedOverride;
     updateLocation();
     $('pause').disabled = $('screenshot').disabled = false;
+    $('video').disabled = false;
     updatePause(data.paused);
     $('screenshot').title = 'S · PNG ' + data.width + ' × ' + data.height;
     $('status').textContent = data.width + ' × ' + data.height;
@@ -488,6 +490,14 @@
         setupControls(data);
         break;
       case 'settings': {
+        if (data.command === 'loop-seed') {
+          if ($('seed').value === String(meta.seed)) $('seed').value = data.seed;
+          meta.seed = data.seed;
+          seedOverride = data.seedOverride;
+          $('preset-seed').hidden = !activePreset || seedOverride === undefined;
+          updateLocation();
+          break;
+        }
         const modified = Object.entries(data.values).some(([key, value]) => value !== meta.values[key]);
         meta.seed = data.seed;
         meta.values = data.values;
@@ -547,6 +557,9 @@
   workSelect.addEventListener('change', () => selectWork(workSelect.value));
   $('pause').addEventListener('click', () => command('pause'));
   $('screenshot').addEventListener('click', () => command('screenshot'));
+  $('video').addEventListener('click', () => P5HubVideo.open({
+    id: work.id, seed: meta.seed, values: { ...meta.values }, width: meta.width, height: meta.height
+  }));
   $('present').addEventListener('click', () => setPresentation(true));
   $('parameters').addEventListener('click', () => { panelOpen = !panelOpen; showPanel(); });
   $('fit').addEventListener('click', () => shortcut('fit'));
@@ -584,7 +597,7 @@
   });
 
   window.addEventListener('keydown', event => {
-    if (presetExport.open) return;
+    if (presetExport.open || $('video-export').open) return;
     const id = P5HubKey(event);
     if (!id) return;
     event.preventDefault();

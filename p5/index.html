@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="works.js" defer></script>
   <script src="../works/generative-art/presets.js" defer></script>
+  <script src="video.js" defer></script>
   <script src="hub.js" defer></script>
   <title>p5.js Hub</title>
 </head>
@@ -14,9 +15,10 @@
   <main class="workspace">
     <header class="toolbar">
       <select id="work" aria-label="選擇作品"></select>
-      <div class="toolbar-group" aria-label="播放與截圖">
+      <div class="toolbar-group" aria-label="播放與匯出">
         <button id="pause" type="button" disabled title="Space">暫停</button>
         <button id="screenshot" type="button" disabled title="S">截圖</button>
+        <button id="video" type="button" disabled>影片</button>
         <button id="parameters" type="button" aria-controls="panel" aria-expanded="true">參數</button>
         <button id="present" type="button" title="H 或 Esc 離開，觸控可連點兩下">展示</button>
       </div>
@@ -82,6 +84,25 @@
       </aside>
     </section>
   </main>
+  <dialog id="video-export" aria-labelledby="video-title">
+    <h2 id="video-title">匯出影片</h2>
+    <p>從目前已套用的參數與種子開頭錄製，保留作品比例。錄製時請停留在此分頁。</p>
+    <form id="video-form">
+      <div class="video-fields">
+        <label>寬度（px）<input id="video-width" type="number" min="120" max="3840" step="2" required></label>
+        <label>高度（px）<input id="video-height" type="number" min="120" max="3840" step="2" required></label>
+        <label>時長（秒）<input id="video-duration" type="number" min="1" max="180" step=".1" required></label>
+      </div>
+      <p id="video-status" role="status"></p>
+      <progress id="video-progress" max="1" value="0" aria-label="錄製進度" hidden></progress>
+      <div class="actions">
+        <button id="video-start" class="primary" type="submit">開始錄製</button>
+        <button id="video-cancel" type="button" hidden>取消錄製</button>
+        <a id="video-download" hidden>下載影片</a>
+        <button id="video-close" type="button">關閉</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="preset-export" aria-labelledby="preset-export-title" aria-describedby="preset-export-help">
     <h2 id="preset-export-title">複製預設文字</h2>
     <p id="preset-export-help">瀏覽器無法自動複製，請手動複製下方文字。</p>

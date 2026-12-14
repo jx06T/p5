@@ -13,6 +13,13 @@
   const overlay = document.getElementById('pan-surface');
   const loading = document.getElementById('loading');
   const storageKey = work && 'p5-hub:v1:settings:' + work.id;
+  const exporting = query.get('export') === '1';
+  const loopDefaults = { loopMode: 'off', loopHold: 1.2, loopFade: .65 };
+  const loopFields = [
+    ['loopMode', '循環模式', [['off', '關閉'], ['same', '使用相同種子'], ['new', '每輪更換種子']]],
+    ['loopHold', '結束畫面停留（秒）', 0, 10, .1],
+    ['loopFade', '淡回底色（秒）', .15, 4, .05]
+  ];
 
   let sketch, defaults, fields, canvas, seed;
   let seedOverride = P5HubParseSeed(query.get('seed'));
@@ -25,6 +32,7 @@
   let touchStart;
   let lastTap = 0;
   let lastReport = -Infinity;
+  let loopElapsed = 0;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -41,6 +49,7 @@
   }
 
   function saveSettings() {
+    if (exporting) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify({ seed, values: sketch.settings }));
     } catch {
@@ -106,6 +115,7 @@
         break;
     }
     sketch.reset(seed);
+    loopElapsed = 0;
     setPaused(false);
     notify('settings', { ...state(), command });
     saveSettings();
@@ -149,6 +159,19 @@
   }
 
   function runCommand(data) {
+    if (exporting) {
+      if (data.command === 'start-export') {
+        applyValues(data.values);
+        seed = P5HubParseSeed(data.seed) ?? seed;
+        sketch.reset(seed);
+        sketch.setPaused?.(true);
+        window.redraw?.();
+        requestAnimationFrame(() => requestAnimationFrame(() => notify('export-ready')));
+      } else if (data.command === 'resume-export') {
+        setPaused(false);
+      }
+      return;
+    }
     switch (data.command) {
       case 'pause':
         setPaused(!paused);
@@ -182,8 +205,13 @@
     variant: work?.variant,
     mount(options) {
       sketch = options;
+      const groups = { ...sketch.groups };
+      if (sketch.loop) {
+        Object.assign(sketch.settings, loopDefaults);
+        groups['循環播放'] = loopFields;
+      }
       defaults = { ...sketch.settings };
-      fields = Object.entries(sketch.groups).flatMap(([group, specs]) =>
+      fields = Object.entries(groups).flatMap(([group, specs]) =>
         specs.map(([id, label, min, max, step]) => {
           if (Array.isArray(min)) return { id, label, group, type: 'select', options: min };
           const type = typeof defaults[id] === 'boolean' ? 'checkbox' :
@@ -202,6 +230,7 @@
       stage.prepend(canvas);
       loading.hidden = true;
       layout();
+      if (exporting) setPaused(true);
       notify('ready', {
         ...state(), fields, presetId: builtIn?.id,
         width: canvas.width, height: canvas.height,
@@ -211,6 +240,32 @@
       if (!builtIn && seedOverride === undefined) saveSettings();
     },
     pause: setPaused,
+    cycle(complete, seconds, background) {
+      const { loopMode, loopHold, loopFade } = sketch.settings;
+      if (loopMode === 'off') return;
+      if (!complete) {
+        loopElapsed = 0;
+        return;
+      }
+      if (!paused) loopElapsed += seconds;
+      const fade = clamp((loopElapsed - loopHold) / loopFade, 0, 1);
+      if (fade > 0) {
+        const context = canvas.getContext('2d');
+        context.save();
+        context.globalAlpha = fade * fade * (3 - 2 * fade);
+        context.fillStyle = background;
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.restore();
+      }
+      if (loopElapsed < loopHold + loopFade + .25) return;
+      loopElapsed = 0;
+      if (loopMode === 'new') seed = seedOverride = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      sketch.reset(seed);
+      if (loopMode === 'new' && !exporting) {
+        notify('settings', { ...state(), command: 'loop-seed' });
+        saveSettings();
+      }
+    },
     settingsChanged(patch) {
       notify('settings', { ...state(), patch });
       saveSettings();
