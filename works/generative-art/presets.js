@@ -36,6 +36,8 @@
     sea:'#35485f', land:'#ccc5d0', landAccent:'#a2bfa6', landVariation:.44, trace:'#a9bfc1', major:'#f0e3cc'
   };
   const turnoverAppear = { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8, turnoverFrontSlowdown:35 };
+  const fineRings = { ...amberRings, coreDefinition:.78, ringHierarchy:.8, grainFlow:.84 };
+  const matteCube = { ...turnoverAppear, studioFinish:true, studioLight:.86, studioShadow:.55, studioEdge:.9, person:'#142f37' };
 
   window.P5ArtStyles = {
     'shape-of-popularity': [
@@ -78,7 +80,16 @@
         { ...bands('#241c29','#edc88d','#d9ac8a','#b285a4','#786b9f','#878cc3','#b2afd2','#e7dceb'), textureStyle:'silk', texture:92, lineWeight:.65, years:130, speedRatio:48, compression:1.1, duration:18, drift:4.6 }),
       style('02H', '微請勿⋯⋯⋯⋯數三', '杏色核心向琥珀色外圈偏心生長，年輪在後段密集出現。', 2748773507, amberRings),
       style('02I', '琥珀細輪', '杏色核心更清楚，沿年輪的細纖維襯出少數較亮的輪廓。', 2748773507,
-        { ...amberRings, coreDefinition:.78, ringHierarchy:.8, grainFlow:.84 })
+        fineRings),
+      style('02J', '炭火金輪', '深炭底上，焦紅的木紋逐圈轉金。後段加速，幾圈明亮輪廓留住生長的節拍。', 2748773507,
+        { ...fineRings, ...bands('#151316','#ffe2ae','#d1834d','#a94f3f','#784042','#c78951','#905545','#efb963'),
+          speedRatio:21, ringHierarchy:.95, bandOpacity:.5, lineWeight:1.15 }),
+      style('02K', '瓷紙墨輪', '暖白底上用細雕線留下藍黑輪廓。淡色帶留出紙白，偏心的窄圈在外緣逐一擠密。', 2748773507,
+        { ...fineRings, ...bands('#f2ede2','#273743','#475769','#808c91','#40566c','#9aaca7','#596c78','#23394b'),
+          textureStyle:'engraved', bandOpacity:.12, grainFlow:.4, ringHierarchy:.95, lineWeight:.85, speedRatio:15 }),
+      style('02L', '夜紫蠶絲', '杏白色的髓心長出紫灰與藕粉交替的絲紋，細線順著彎曲的年輪鋪展。', 2748773507,
+        { ...fineRings, ...bands('#221e32','#ffe6c6','#cca8ac','#9480ae','#725e96','#c29ab2','#8c81a5','#e5c5bb'),
+          textureStyle:'silk', grainFlow:1, textureStrength:1.7, ringHierarchy:.6, bandOpacity:.42, duration:13 })
     ],
     'one-centimeter': [
       style('03A', '原作・海平版畫', '保留藍灰與淡綠，加入兩座大島與細薄的淹沒痕跡。', 1209,
@@ -146,7 +157,15 @@
           sideRetention:.36, collisionPasses:4, rotationPeriod:31, turnoverFrontSlowdown:0, tilt:-16, zoom:1.1,
           autoRotate:true, planetLand:'#94ae84', planetHalo:'#639aae' }),
       style('04S', '霧面立方', '柔和側光、細邊與底影襯出礦物碎屑；小圓盤在翻面後定點浮現。', 2384,
-        { ...turnoverAppear, studioFinish:true, studioLight:.86, studioShadow:.55, studioEdge:.9, person:'#142f37' })
+        matteCube),
+      style('04T', '鈷藍碎瓷', '暖灰展台襯出骨白立方體，深淺鈷藍的碎瓷被推開，翻面後重新落成一堆。', 2384,
+        { ...matteCube, bg:'#b8b2a7', face:'#e3e0d5', person:'#253858', shardPalette:'cobalt', studioLight:.7, studioShadow:.4 }),
+      style('04U', '炭紙庫房', '鏽褐底上的沙色紙面承接炭黑與黃銅色薄片，回程輕擠時可以看見紙屑轉向。', 2384,
+        { ...matteCube, bg:'#483631', face:'#d3b897', person:'#49323a', shardShape:'paper', shardPalette:'carbon',
+          studioLight:.6, studioShadow:.65, studioEdge:.55 }),
+      style('04V', '夜礦珠砂', '墨藍立方體上的銀灰與蜜金珠粒，在清掃面聚散，翻面後如一串散珠落下。', 2384,
+        { ...matteCube, bg:'#101b26', face:'#45566a', person:'#f4d599', shardShape:'beads', shardPalette:'moonstone',
+          studioLight:1, studioShadow:.65, studioEdge:.65 })
     ],
     'nowhere-away-globe': [
       style('04H', '人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),

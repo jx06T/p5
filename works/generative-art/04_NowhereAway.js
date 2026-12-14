@@ -98,6 +98,8 @@
   ];
 
   const palettes = {
+    cobalt: ['#193660', '#295489', '#4874a1', '#7597ae', '#a3bdc7', '#41465c'],
+    moonstone: ['#ece1be', '#aebfcb', '#dcaa64', '#8794aa', '#d4cad7', '#ad926e'],
     classic: PAL,
     signal: ['#fbba57', '#f13d43', '#ffedcb', '#fee276', '#8dbab5', '#9e2a57'],
     mineral: ['#c4d5d2', '#537d84', '#a78d62', '#f1dd9b', '#486689', '#c67a60'],
@@ -1055,7 +1057,7 @@
       ['maxSize', '最大半徑（px）', 3, 16, .5],
       ['frontShare', '初始正面比例（%）', 0, 100, 1],
       ['shardShape', '碎片樣式', [['mixed', '混合幾何'], ['paper', '紙屑'], ['beads', '珠粒'], ['chips', '礦片']]],
-      ['shardPalette', '碎片色盤', [['classic', '原始'], ['signal', '警示'], ['mineral', '礦物'], ['carbon', '炭灰'], ['plastic', '塑膠']]]
+      ['shardPalette', '碎片色盤', [['classic', '原始'], ['signal', '警示'], ['mineral', '礦物'], ['carbon', '炭灰'], ['plastic', '塑膠'], ['cobalt', '鈷藍碎瓷'], ['moonstone', '銀灰蜜金']]]
     ],
     '清理圓盤': [
       ['discRadius', '圓盤半徑（px）', 7, 45, 1],
