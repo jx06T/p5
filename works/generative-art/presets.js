@@ -45,6 +45,11 @@
   };
   const turnoverAppear = { ...turnover, turnoverArrival:'appear', turnoverAppearSeconds:.8, turnoverFrontSlowdown:35 };
   const fineRings = { ...amberRings, coreDefinition:.78, ringHierarchy:.8, grainFlow:.84 };
+  const emberRings = {
+    ...fineRings, ...bands('#151316','#ffe2ae','#d1834d','#a94f3f','#784042','#c78951','#905545','#efb963'),
+    speedRatio:21, ringHierarchy:.95, bandOpacity:.5, lineWeight:1.15
+  };
+  const galleryLoop = { loopMode:'new', loopHold:2.5 };
   const matteCube = { ...turnoverAppear, studioFinish:true, studioLight:.86, studioShadow:.55, studioEdge:.9, person:'#142f37' };
 
   window.P5ArtStyles = {
@@ -96,14 +101,15 @@
       style('02I', '琥珀細輪', '杏色核心更清楚，沿年輪的細纖維襯出少數較亮的輪廓。', 2748773507,
         fineRings),
       style('02J', '炭火金輪', '深炭底上，焦紅的木紋逐圈轉金。後段加速，幾圈明亮輪廓留住生長的節拍。', 2748773507,
-        { ...fineRings, ...bands('#151316','#ffe2ae','#d1834d','#a94f3f','#784042','#c78951','#905545','#efb963'),
-          speedRatio:21, ringHierarchy:.95, bandOpacity:.5, lineWeight:1.15 }),
+        emberRings),
       style('02K', '瓷紙墨輪', '暖白底上用細雕線留下藍黑輪廓。淡色帶留出紙白，偏心的窄圈在外緣逐一擠密。', 2748773507,
         { ...fineRings, ...bands('#f2ede2','#273743','#475769','#808c91','#40566c','#9aaca7','#596c78','#23394b'),
           textureStyle:'engraved', bandOpacity:.12, grainFlow:.4, ringHierarchy:.95, lineWeight:.85, speedRatio:15 }),
       style('02L', '夜紫蠶絲', '杏白色的髓心長出紫灰與藕粉交替的絲紋，細線順著彎曲的年輪鋪展。', 2748773507,
         { ...fineRings, ...bands('#221e32','#ffe6c6','#cca8ac','#9480ae','#725e96','#c29ab2','#8c81a5','#e5c5bb'),
-          textureStyle:'silk', grainFlow:1, textureStrength:1.7, ringHierarchy:.6, bandOpacity:.42, duration:13 })
+          textureStyle:'silk', grainFlow:1, textureStrength:1.7, ringHierarchy:.6, bandOpacity:.42, duration:13 }),
+      style('02M', '炭火金輪循環', '炭火金輪長成後停留兩秒半，再淡回深炭底色並開始下一輪。', 2748773507,
+        { ...emberRings, ...galleryLoop })
     ],
     'one-centimeter': [
       style('03A', '原作・海平版畫', '保留藍灰與淡綠，加入兩座大島與細薄的淹沒痕跡。', 1209,
@@ -144,9 +150,10 @@
           lineWidth:.52, opacity:.6, majorStrength:1.15 }),
       style('03R', '灰藍退白', '灰藍海與淡紫群島沿用微調 i3。水位升至末段，海面逐漸漂白。', 1335841377,
         { ...slateCoast, whitening:1, whiteningStart:.57 }),
-      style('03S', '粉砂白岸', '保留粉砂色與漂白收尾，從細線開始記錄潮位，再按微調 i3 的間距加入主線。', 1335841377,
+      style('03S', '粉砂白岸', '從細線開始記錄潮位，較疏的細線襯出淡淡的主線。海面轉白後停留，再換種子重播。', 1335841377,
         { ...slateCoast, sea:siltCoast.sea, land:siltCoast.land, landAccent:siltCoast.landAccent,
-          trace:siltCoast.trace, major:siltCoast.major, whitening:1, whiteningStart:.57, thinOuterContour:true })
+          trace:siltCoast.trace, major:siltCoast.major, whitening:1, whiteningStart:.57, thinOuterContour:true,
+          traces:28, majorStrength:1.35, ...galleryLoop })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),
