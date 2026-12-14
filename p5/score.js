@@ -7,6 +7,37 @@
     'one-centimeter': { step: .37, play: shore },
     'nowhere-away': { step: .25, play: cube }
   };
+  const referenceFiles = {
+    'shape-of-popularity': '01-shape-of-popularity.flac',
+    'scale-of-time': '02-scale-of-time.flac',
+    'one-centimeter': '03-one-centimeter.flac',
+    'nowhere-away': '04-nowhere-away.flac'
+  };
+  const decoded = new WeakMap();
+
+  function prepare(context, id) {
+    const file = referenceFiles[id];
+    if (!file) return Promise.resolve(null);
+    let scores = decoded.get(context);
+    if (!scores) {
+      scores = new Map();
+      decoded.set(context, scores);
+    }
+    if (!scores.has(id)) {
+      const buffer = fetch('audio/' + file)
+        .then(response => {
+          if (!response.ok) throw Error('Unable to load soundtrack: ' + file);
+          return response.arrayBuffer();
+        })
+        .then(bytes => context.decodeAudioData(bytes))
+        .catch(error => {
+          scores.delete(id);
+          throw error;
+        });
+      scores.set(id, buffer);
+    }
+    return scores.get(id);
+  }
 
   function paper(beat, { progress }, variation, tone, grain) {
     const final = progress > .85;
@@ -55,7 +86,7 @@
     }
   }
 
-  function create(context, output, id, volume = .68) {
+  function create(context, output, id, volume = .68, reference) {
     const composition = music[id];
     if (!composition) return null;
     const mix = context.createGain();
@@ -69,13 +100,17 @@
       samples[i] = random / 0x80000000 - 1;
     }
 
-    let cursor, previous, bus;
+    let cursor, previous, bus, sample, sampleGain, sampleOrigin, referenceLevel;
     function mute() {
       if (bus) {
         const muted = bus;
         muted.gain.setTargetAtTime(.0001, context.currentTime, .018);
         setTimeout(() => muted.disconnect(), 170);
       }
+      if (sample) {
+        try { sample.stop(context.currentTime + .12); } catch {}
+      }
+      sample = sampleGain = sampleOrigin = referenceLevel = undefined;
       bus = cursor = previous = undefined;
     }
 
@@ -91,17 +126,82 @@
       source.stop(at + duration + .015);
     }
 
+    function referenceScore(state, last, restart) {
+      const { time, stage, at } = state;
+      const now = at ?? context.currentTime;
+      const liveDrift = at === undefined && stage !== 'hold' && sample &&
+        Math.abs(now - sampleOrigin - time) > .22;
+      if (restart || liveDrift) {
+        if (sample) {
+          sampleGain.gain.setTargetAtTime(.0001, now, .022);
+          sample.stop(now + .14);
+          sample = undefined;
+        }
+        if (time < reference.duration) {
+          sample = context.createBufferSource();
+          sampleGain = context.createGain();
+          sampleGain.gain.setValueAtTime(time < .1 ? 1 : .0001, now);
+          sample.buffer = reference;
+          sample.connect(sampleGain);
+          sampleGain.connect(bus);
+          const node = sample;
+          const gain = sampleGain;
+          node.onended = () => { node.disconnect(); gain.disconnect(); };
+          sample.start(now, time);
+          sampleOrigin = now - time;
+          referenceLevel = undefined;
+        }
+      }
+      // Ease the dense late piano passages without changing their notes or event timing.
+      const level = id === 'scale-of-time' ? 1 - .16 * Math.max(0, (state.progress - .55) / .45) : 1;
+      if (sample && (referenceLevel === undefined || Math.abs(level - referenceLevel) >= .025)) {
+        sampleGain.gain.setTargetAtTime(level, now, .09);
+        referenceLevel = level;
+      }
+      if (id !== 'nowhere-away' || stage === last?.stage || restart) return;
+      if (stage === 'flip') {
+        const seconds = state.stageDuration || 3.5;
+        const low = context.createOscillator();
+        low.frequency.setValueAtTime(84, now);
+        low.frequency.exponentialRampToValueAtTime(43, now + seconds * .91);
+        envelope(low, bus, now, seconds, .13, seconds * .37);
+        const air = context.createBufferSource();
+        air.buffer = noise;
+        air.loop = true;
+        const filter = context.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(390, now);
+        filter.frequency.exponentialRampToValueAtTime(1300, now + seconds * .74);
+        filter.frequency.exponentialRampToValueAtTime(290, now + seconds);
+        filter.Q.value = .56;
+        filter.connect(bus);
+        envelope(air, filter, now, seconds, .16, seconds * .64);
+        air.onended = () => filter.disconnect();
+      } else if (last?.stage === 'flip' && (stage === 'appear' || stage === 'drop' || stage === 'sweep')) {
+        const landing = context.createOscillator();
+        landing.frequency.setValueAtTime(102, now);
+        landing.frequency.exponentialRampToValueAtTime(47, now + .23);
+        envelope(landing, bus, now, .59, .14, .022);
+      }
+    }
+
     return {
       update(state) {
         if (state.paused) { mute(); return; }
         const { time, stage, seed } = state;
-        if (!previous || seed !== previous.seed || time < previous.time || time - previous.time > .38) {
+        const last = previous;
+        const restart = !last || seed !== last.seed || time < last.time || time - last.time > .38;
+        if (restart) {
           mute();
           bus = context.createGain();
           bus.connect(mix);
           cursor = Math.ceil(time / composition.step - .09);
         }
         previous = state;
+        if (reference) {
+          referenceScore(state, last, restart);
+          return;
+        }
         if (stage === 'hold') return;
         const next = Math.floor((time + .105) / composition.step);
         for (; cursor <= next; cursor++) {
@@ -135,6 +235,7 @@
 
   window.P5HubScore = {
     create,
-    context: () => new (window.AudioContext || window.webkitAudioContext)()
+    prepare,
+    context: () => new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100 })
   };
 })();

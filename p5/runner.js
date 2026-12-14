@@ -302,14 +302,14 @@
       notify('settings', { ...state(), patch });
       saveSettings();
     },
-    score(time, progress, stage) {
+    score(time, progress, stage, stageDuration) {
       if (steppedExport) {
-        scoreState = { time, progress, stage, seed, paused };
+        scoreState = { time, progress, stage, stageDuration, seed, paused };
         return;
       }
       if (!scoreListening || !sketch.settings.soundtrack || performance.now() - lastScore < 45) return;
       lastScore = performance.now();
-      notify('score', { time, progress, stage, seed, paused });
+      notify('score', { time, progress, stage, stageDuration, seed, paused });
     },
     report(text, progress) {
       if (!embedded || performance.now() - lastReport < 100) return;

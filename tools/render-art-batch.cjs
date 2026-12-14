@@ -26,7 +26,7 @@ async function renderBatch(size, fps) {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { alpha: false });
   ctx.imageSmoothingQuality = 'high';
-  const sampleRate = 48000;
+  const sampleRate = 44100;
   const wait = (kind, action, frame, channel) => new Promise((resolve, reject) => {
     function receive(event) {
       if (event.source !== frame.contentWindow || event.origin !== location.origin ||
@@ -92,7 +92,8 @@ async function renderBatch(size, fps) {
     const offline = new OfflineAudioContext(2, duration * sampleRate, sampleRate);
     const fader = offline.createGain();
     fader.connect(offline.destination);
-    const score = P5HubScore.create(offline, fader, id, .85);
+    const reference = await P5HubScore.prepare(offline, id);
+    const score = P5HubScore.create(offline, fader, id, .85, reference);
     await post('/begin', preset + '-' + id + '-' + seed);
     send('resume-export');
     await new Promise(resolve => setTimeout(resolve, 25));
@@ -224,7 +225,7 @@ const server = http.createServer(async (request, response) => {
     } else {
       const file = path.resolve(root, '.' + decodeURIComponent(url.pathname));
       if (!file.startsWith(root + path.sep)) return response.writeHead(403).end();
-      const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+      const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.flac': 'audio/flac' };
       fs.readFile(file, (error, data) => {
         if (error) return response.writeHead(404).end();
         response.writeHead(200, { 'Content-Type': (mime[path.extname(file)] || 'application/octet-stream') + ';charset=utf-8' }).end(data);

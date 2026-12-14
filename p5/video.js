@@ -101,7 +101,7 @@
     current.stream = canvas.captureStream(fps);
     if (session.audioContext) {
       const audioOutput = session.audioContext.createMediaStreamDestination();
-      current.score = P5HubScore.create(session.audioContext, audioOutput, current.id, .85);
+      current.score = P5HubScore.create(session.audioContext, audioOutput, current.id, .85, current.reference);
       current.stream.addTrack(audioOutput.stream.getAudioTracks()[0]);
     }
     current.recorder = new MediaRecorder(current.stream, {
@@ -172,7 +172,7 @@
     document.body.append(preview);
   }
 
-  window.addEventListener('message', event => {
+  window.addEventListener('message', async event => {
     const current = job;
     if (!current || event.source !== current.preview.contentWindow || event.origin !== origin ||
         event.data?.hub !== 'runner' || event.data.channel !== current.channel) return;
@@ -186,8 +186,13 @@
       case 'export-ready':
         clearTimeout(current.deadline);
         try {
+          if (session.audioContext) {
+            current.reference = await P5HubScore.prepare(session.audioContext, current.id);
+            if (job !== current) return;
+          }
           record(current);
         } catch (error) {
+          if (job !== current) return;
           console.error(error);
           end('無法開始錄製，請試用較小的解析度或另一個瀏覽器。');
         }

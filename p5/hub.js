@@ -34,7 +34,7 @@
   let pageSize = 0;
   let zoom = 100;
   let pan = false;
-  let audioContext, score;
+  let audioContext, score, scoreLoading;
   let scoreWanted = false;
   let recording = false;
   let presenting = initial.get('present') === '1';
@@ -55,12 +55,26 @@
     const playing = available && scoreWanted && !recording;
     $('soundtrack').hidden = !available;
     $('soundtrack').setAttribute('aria-pressed', playing);
-    if (playing && !score) score = P5HubScore.create(audioContext, audioContext.destination, work.id);
-    if (!playing && score) {
-      score.close();
+    if (!playing) {
+      scoreLoading = undefined;
+      score?.close();
       score = undefined;
+      command('score-listen', { enabled: false });
+      return;
     }
-    command('score-listen', { enabled: playing });
+    if (score || scoreLoading) return;
+    const id = work.id;
+    const request = scoreLoading = P5HubScore.prepare(audioContext, id);
+    request.catch(error => {
+      if (request === scoreLoading) $('notice').textContent = '配樂檔未能載入，暫以即時音色播放。';
+      console.error(error);
+      return null;
+    }).then(reference => {
+      if (request !== scoreLoading) return;
+      scoreLoading = undefined;
+      score = P5HubScore.create(audioContext, audioContext.destination, id, .68, reference);
+      command('score-listen', { enabled: Boolean(score) });
+    });
   }
 
   function syncPreview(resetPan = false) {
@@ -345,7 +359,7 @@
 
   function selectWork(id, presetId, requestedSeed) {
     score?.close();
-    score = undefined;
+    score = scoreLoading = undefined;
     work = P5HubWorks.find(item => item.id === id) ?? P5HubWorks[0];
     activePreset = findBuiltInPreset(presetId);
     seedOverride = P5HubParseSeed(requestedSeed);
