@@ -32,6 +32,7 @@
     detailDelay: 0,
     paperFinish: 0,
     inkBands: 0,
+    motifStyle: 'classic',
 
     overlap: 0.13,
     jitter: 0.18,
@@ -218,6 +219,65 @@
     return { ...art, c, flat: !C.inkBands && detail > .58 };
   }
 
+  // All plates use the same sampled composition, so the style can be compared at a fixed seed.
+  function drawCutPaper(g, motif, phase, lobes, warp) {
+    g.beginPath();
+    const corners = 5 + motif;
+    for (let i = 0; i < corners; i++) {
+      const a = phase + i * TAU / corners;
+      const radius = 98 * (1 + warp * Math.sin(i * 2 + lobes));
+      const x = Math.cos(a) * radius, y = Math.sin(a) * radius;
+      if (i) g.lineTo(x, y);
+      else g.moveTo(x, y);
+    }
+    g.closePath();
+    // An offset circular cut lets the backing or a lower sheet show through.
+    const cx = 32 * Math.cos(phase), cy = 32 * Math.sin(phase);
+    const hole = 18 + lobes * 2.8;
+    g.moveTo(cx + hole, cy);
+    g.arc(cx, cy, hole, 0, TAU);
+    g.fill('evenodd');
+  }
+
+  function drawScore(g, motif, phase, lines, twist) {
+    const rows = 3 + motif;
+    const beats = Math.ceil(lines / 4);
+    for (let row = 0; row < rows; row++) {
+      const y = (row - (rows - 1) / 2) * 29;
+      g.fillRect(-100, y, 200, 1.5);
+      for (let beat = 0; beat < beats; beat++) {
+        const pulse = Math.sin(beat * 1.8 + row * twist + phase);
+        if (pulse < -.38) continue;
+        const x = -96 + beat * 190 / beats;
+        const height = 6 + (1 + pulse) * 8;
+        g.fillRect(x, y - height, 1.6, height);
+        g.fillRect(x, y - height, 5 + pulse * 3, 4);
+        if (pulse > .48) g.fillRect(x - 4, y - 2, 6, 4);
+      }
+    }
+  }
+
+  function drawFrond(g, motif, phase, lobes, twist) {
+    const bend = 27 * Math.sin(phase);
+    const spine = t => bend * Math.sin(t * Math.PI) + 12 * twist * t;
+    g.lineWidth = 2.2;
+    path(g, 30, t => [spine(t), 101 - 202 * t]);
+    const pairs = 4 + lobes;
+    for (let i = 1; i <= pairs; i++) {
+      for (const side of [-1, 1]) {
+        const t = (i + (side > 0 ? .25 : 0)) / (pairs + 1);
+        const x = spine(t), y = 101 - 202 * t;
+        const length = 13 + (40 + motif * 7) * Math.sin(Math.PI * t);
+        const lift = 11 + length * .42;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.quadraticCurveTo(x + side * length * .45, y + 4, x + side * length, y - lift);
+        g.quadraticCurveTo(x + side * length * .52, y - lift, x, y);
+        g.fill();
+      }
+    }
+  }
+
   function drawMotif(g, motif, hue, dark, emphasisAmount) {
     const phase = between(0, TAU);
     const lines = integer(12, 36);
@@ -227,6 +287,14 @@
     const lobes = integer(3, 11);
     const width = between(.45, 1.7);
     const interval = integer(3, 8);
+    if (C.motifStyle !== 'classic') {
+      const ink = 'hsl(' + hue + ' 62% ' + (dark ? 79 : 28) + '%)';
+      g.fillStyle = g.strokeStyle = ink;
+      if (C.motifStyle === 'cut') drawCutPaper(g, motif, phase, lobes, warp);
+      if (C.motifStyle === 'score') drawScore(g, motif, phase, lines, twist);
+      if (C.motifStyle === 'frond') drawFrond(g, motif, phase, lobes, twist);
+      return;
+    }
     for (let k = 0; k < lines; k++) {
       const p = k / (lines - 1);
       const emphasis = k % interval === 0;
@@ -570,6 +638,7 @@
       ['rotation', '初期旋轉角度（°）', 0, 45, 1]
     ],
     '多樣性與衰減': [
+      ['motifStyle', '原創圖樣', [['classic', '原作線圖'], ['cut', '挖孔剪紙'], ['score', '節拍譜記'], ['frond', '葉影標本']]],
       ['novelty', '初期原創機率', 0, 1, .05],
       ['pressure', '流行回饋強度', 0, 6, .1],
       ['loss', '解析度保留比例', .4, 1, .01],

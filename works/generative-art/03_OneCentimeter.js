@@ -36,6 +36,8 @@
     remainPercent: 1.2,
     softness: 0.019,
     coastSampling: 1,
+    terrainPrint: 'flat',
+    printStrength: .7,
 
     // 歷史痕跡
     traces: 48,
@@ -85,7 +87,7 @@
   let ctx, mask, mc;
   let history, hc, im, field, levels, traceLevels, paper;
   let islandTint, edgeWidth, shoreMask, shoreContext, shoreImage, exposed, paintedWaterline;
-  let coastHeight, coastWidth, coastTint;
+  let coastHeight, coastWidth, coastTint, drownedPrint;
 
   let elapsed, recorded, paused, currentSeed;
 
@@ -438,6 +440,54 @@
       p[i + 1] = mix((col >> 8) & 255, (accent >> 8) & 255, f);
       p[i + 2] = mix(col & 255, accent & 255, f);
     }
+    buildTerrainPrint();
+  }
+
+  // The print is registered to the initial terrain. The moving shore mask uncovers it.
+  function buildTerrainPrint() {
+    drownedPrint = null;
+    if (C.terrainPrint === 'flat' || !C.printStrength) return;
+    const size = mask.width;
+    drownedPrint = cv(size, size);
+    const g = drownedPrint.getContext('2d');
+    const layer = g.createImageData(size, size);
+    const rgb = color => [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16));
+    const fine = rgb(C.trace), strong = rgb(C.major);
+    const range = Math.max(1e-6, levels[1] - levels[0]);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x;
+        const h = coastHeight[i];
+        const coverage = clamp(.5 + (h - levels[0]) / coastWidth[i], 0, 1);
+        if (!coverage) continue;
+        const t = clamp((h - levels[0]) / range, 0, 1);
+        let tone, opacity;
+        if (C.terrainPrint === 'relief') {
+          const east = coastHeight[i + (x < size - 1 ? 1 : 0)];
+          const south = coastHeight[i + (y < size - 1 ? size : 0)];
+          const slope = Math.tanh(((east - h) * .8 + (south - h) * .6) * size / (range * 8));
+          tone = (1 + slope) / 2;
+          opacity = .1 + .44 * Math.abs(slope);
+          for (let ch = 0; ch < 3; ch++) {
+            im.data[i * 4 + ch] += slope * 58 * C.printStrength;
+          }
+        } else if (C.terrainPrint === 'terraces') {
+          const band = Math.min(5, Math.floor(t * 6));
+          tone = band / 5;
+          opacity = .23 + .095 * band;
+        } else {
+          const px = x * S / size, py = y * S / size;
+          const phase = (py + 2.8 * Math.sin(px / 37 + t * 4)) / 8;
+          const distance = Math.abs(phase - Math.round(phase)) * 8;
+          tone = t;
+          opacity = clamp(1.65 - distance, 0, 1) * (.6 + .4 * t);
+        }
+        const index = i * 4;
+        for (let ch = 0; ch < 3; ch++) layer.data[index + ch] = mix(fine[ch], strong[ch], tone);
+        layer.data[index + 3] = 255 * coverage * C.printStrength * opacity;
+      }
+    }
+    g.putImageData(layer, 0, 0);
   }
 
   // =====================================
@@ -663,6 +713,7 @@
     // 歷史痕跡
     if (showTrace) {
       exposed.clearRect(0, 0, S, S);
+      if (drownedPrint) exposed.drawImage(drownedPrint, 0, 0, S, S);
       exposed.drawImage(history, 0, 0);
       exposed.globalCompositeOperation = 'destination-out';
       exposed.drawImage(shoreMask, 0, 0, S, S);
@@ -700,6 +751,8 @@
       ['grid', '取樣解析度', 180, 600, 20]
     ],
     '歷史痕跡': [
+      ['terrainPrint', '地形印法', [['flat', '原作平塗'], ['relief', '側光浮雕'], ['terraces', '潮位分層'], ['waterlines', '水平水紋']]],
+      ['printStrength', '地形印色強度', 0, 1, .05],
       ['contourStyle', '等高線筆觸', [['solid', '連續線'], ['stipple', '點刻'], ['ribbon', '雙層暈邊'], ['engraved', '斷續刻線'], ['inset', '岸內細線']]],
       ['traceSpacing', '等高線間距依據', [['height', '水位'], ['area', '陸地面積']]],
       ['traces', '歷史輪廓間隔數', 5, 140, 1],
