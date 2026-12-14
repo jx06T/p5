@@ -36,6 +36,9 @@
         textureStrength: 1,
         bandOpacity: .26,
         lineWeight: 1,
+        coreDefinition: 0,
+        ringHierarchy: 0,
+        grainFlow: 0,
         bg: '#14242b',
         core: '#efd09a',
         early: '#bba974',
@@ -363,6 +366,8 @@
         const outer = rings[t];
         const rgb = colors[t];
         const detail = textures[cfg.textureStyle];
+        const core = cfg.coreDefinition * Math.max(0, 1 - (t - 1) / (cfg.years * .34));
+        const milestone = t === cfg.years || t % Math.max(1, Math.round(cfg.years / 6)) === 0;
 
         // 外側輪廓
         c.beginPath();
@@ -383,7 +388,7 @@
 
         // 年輪色帶
         c.fillStyle =
-            `rgba(${rgb},${cfg.bandOpacity + (t % 3) * 0.055})`;
+            `rgba(${rgb},${Math.min(1, cfg.bandOpacity + (t % 3) * 0.055 + core * .25)})`;
 
         c.fill('evenodd');
 
@@ -391,7 +396,7 @@
         // 紋理隨年輪同步生長
         // ---------------------------------
 
-        c.lineWidth = detail.width * cfg.lineWeight;
+        c.lineWidth = detail.width * cfg.lineWeight * (1 + core * .25);
 
         for (const p of fibers[t]) {
             if (p.start >= f) continue;
@@ -400,11 +405,14 @@
 
             const d = outer[i] - inner[i];
             const tip = Math.min(p.end, f);
-            const lean = Math.round(detail.lean * (tip - p.start) * (i % 2 ? 1 : -1));
+            const span = tip - p.start;
+            const along = (4 + 14 * (p.end - p.start)) * span / (p.end - p.start);
+            const lean = Math.round((detail.lean * span * (1 - cfg.grainFlow) + along * cfg.grainFlow) * (i % 2 ? 1 : -1));
             const next = (i + lean + POINTS) % POINTS;
+            const end = tip - span * cfg.grainFlow * .86;
 
             c.strokeStyle =
-                `rgba(${rgb},${Math.min(1, p.alpha * cfg.textureStrength)})`;
+                `rgba(${rgb},${Math.min(1, p.alpha * cfg.textureStrength * (1 + .3 * core - .55 * cfg.ringHierarchy))})`;
 
             c.beginPath();
 
@@ -415,10 +423,14 @@
                 true
             );
 
+            if (cfg.grainFlow && Math.abs(lean) >= 2) {
+                const middle = (i + Math.round(lean / 2) + POINTS) % POINTS;
+                point(c, middle, inner[middle] + (outer[middle] - inner[middle]) * (p.start + (end - p.start) / 2));
+            }
             point(
                 c,
                 next,
-                inner[next] + (outer[next] - inner[next]) * tip
+                inner[next] + (outer[next] - inner[next]) * end
             );
 
             c.stroke();
@@ -429,11 +441,12 @@
 
         outline(c, inner, outer, f);
 
-        c.strokeStyle =
-            `rgba(${rgb},${t % 5 === 0 ? 0.81 : 0.55})`;
-
-        c.lineWidth =
-            (t % 5 === 0 ? 1.25 : 0.7) * cfg.lineWeight * detail.contour;
+        const traditionalAlpha = t % 5 === 0 ? .81 : .55;
+        const traditionalWidth = t % 5 === 0 ? 1.25 : .7;
+        const alpha = traditionalAlpha + ((milestone ? .95 : .28) - traditionalAlpha) * cfg.ringHierarchy;
+        const width = traditionalWidth + ((milestone ? 1.7 : .57) - traditionalWidth) * cfg.ringHierarchy;
+        c.strokeStyle = `rgba(${rgb},${Math.min(1, alpha + core * .42)})`;
+        c.lineWidth = width * cfg.lineWeight * detail.contour * (1 + core * .55);
 
         c.stroke();
     }
@@ -549,7 +562,10 @@
             ['texture', '每圈纖維數量', 0, 400, 10],
             ['textureStrength', '紋理濃淡', 0, 2, .05],
             ['bandOpacity', '年輪色帶濃淡', .04, .8, .02],
-            ['lineWeight', '輪廓線粗細倍率', .3, 2, .05]
+            ['lineWeight', '輪廓線粗細倍率', .3, 2, .05],
+            ['coreDefinition', '核心清晰度', 0, 1, .05],
+            ['ringHierarchy', '主要與次要年輪對比', 0, 1, .05],
+            ['grainFlow', '纖維沿年輪方向', 0, 1, .05]
         ],
         '配色': [
             ['bg', '背景'], ['core', '核心'], ['early', '第一色帶'], ['inner', '第二色帶'],

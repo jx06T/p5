@@ -73,6 +73,10 @@
     tilt: -16,
     zoom: 1.10,
     autoRotate: true,
+    studioFinish: false,
+    studioLight: .75,
+    studioShadow: .42,
+    studioEdge: .85,
 
     // 配色
     bg: isGlobe ? '#101923' : '#1c2529',
@@ -727,9 +731,11 @@
     project(xyz(f, x, y));
 
   function polygon(points) {
-
     ctx.beginPath();
+    tracePolygon(points);
+  }
 
+  function tracePolygon(points) {
     points.forEach((p, i) =>
       i
         ? ctx.lineTo(...p)
@@ -885,6 +891,52 @@
     );
   }
 
+  function matteColor(base, amount) {
+    const target = amount < 0 ? [23, 37, 42] : [249, 244, 230];
+    return `rgb(${base.map((channel, i) => Math.round(mix(channel, target[i], Math.abs(amount))))})`;
+  }
+
+  function studioGround(faces) {
+    const points = faces.flatMap(face => face.poly);
+    const xs = points.map(point => point[0]);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs);
+    const span = right - left;
+    const bottom = Math.max(...points.map(point => point[1]));
+    ctx.save();
+    ctx.translate((left + right) / 2 + span * .045, Math.min(S - 12, bottom + span * .045));
+    ctx.scale(span * .66, span * .11);
+    const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    shadow.addColorStop(0, `rgba(5,10,13,${C.studioShadow})`);
+    shadow.addColorStop(.48, `rgba(5,10,13,${C.studioShadow * .42})`);
+    shadow.addColorStop(1, '#050a0d00');
+    ctx.fillStyle = shadow;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+
+  function studioEdges(faces) {
+    const seen = new Set();
+    ctx.save();
+    ctx.beginPath();
+    for (const { poly } of faces) {
+      for (let i = 0; i < poly.length; i++) {
+        const from = poly[i];
+        const to = poly[(i + 1) % poly.length];
+        const key = [from.join(','), to.join(',')].sort().join('|');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        ctx.moveTo(...from);
+        ctx.lineTo(...to);
+      }
+    }
+    ctx.lineWidth = C.studioEdge;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#182b305c';
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function renderCube() {
     cy = Math.cos(yaw);
     sy = Math.sin(yaw);
@@ -896,24 +948,6 @@
 
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, S, S);
-
-    // 底部環境陰影
-    const shadow = ctx.createRadialGradient(
-      S / 2, S * .83, 10,
-      S / 2, S * .83, 300
-    );
-
-    shadow.addColorStop(0, '#0005');
-    shadow.addColorStop(1, '#0000');
-
-    ctx.fillStyle = shadow;
-
-    ctx.fillRect(
-      0,
-      S * .66,
-      S,
-      S * .34
-    );
 
     // 各面的法向量
     const normals = [
@@ -936,27 +970,42 @@
 
       .filter(o => o.n[2] * CAMERA_DISTANCE > H)
 
-      .sort((a, b) => a.n[2] - b.n[2]);
+      .sort((a, b) => a.n[2] - b.n[2])
+      .map(face => ({ ...face, poly: facePoly(face.f) }));
 
-    for (const { f, n } of faces) {
-
-      const poly = facePoly(f);
-
-      polygon(poly);
-
+    const studio = C.studioFinish;
+    const tint = parseInt(C.face.slice(1), 16);
+    const base = [tint >> 16, (tint >> 8) & 255, tint & 255];
+    if (studio) {
+      studioGround(faces);
+      // Fill the silhouette together so the background cannot leak between faces.
+      ctx.beginPath();
+      for (const { poly } of faces) tracePolygon(poly);
       ctx.fillStyle = C.face;
       ctx.fill();
+    } else {
+      const shadow = ctx.createRadialGradient(S / 2, S * .83, 10, S / 2, S * .83, 300);
+      shadow.addColorStop(0, '#0005');
+      shadow.addColorStop(1, '#0000');
+      ctx.fillStyle = shadow;
+      ctx.fillRect(0, S * .66, S, S * .34);
+    }
 
-      // 不同面的明暗
-      ctx.fillStyle =
-
-        `rgba(22,35,40,${
-          f === 4
-            ? .035
-            : .15 * (1 - n[2])
-        })`;
-
-      ctx.fill();
+    for (const { f, n, poly } of faces) {
+      polygon(poly);
+      if (studio) {
+        const light = .36 * (-.56 * n[0] - .63 * n[1] + .53 * n[2]) - .07;
+        const wash = ctx.createLinearGradient(S * .16, S * .14, S * .81, S * .84);
+        wash.addColorStop(0, matteColor(base, (light + .085) * C.studioLight));
+        wash.addColorStop(1, matteColor(base, (light - .055) * C.studioLight));
+        ctx.fillStyle = wash;
+        ctx.fill();
+      } else {
+        ctx.fillStyle = C.face;
+        ctx.fill();
+        ctx.fillStyle = `rgba(22,35,40,${f === 4 ? .035 : .15 * (1 - n[2])})`;
+        ctx.fill();
+      }
 
       ctx.save();
       ctx.clip();
@@ -989,14 +1038,14 @@
 
       ctx.restore();
 
-      // 立方體邊緣
-      polygon(poly);
-
-      ctx.strokeStyle = '#17252b80';
-      ctx.lineWidth = 1.15;
-      ctx.stroke();
+      if (!studio) {
+        polygon(poly);
+        ctx.strokeStyle = '#17252b80';
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
     }
-
+    if (studio && C.studioEdge > 0) studioEdges(faces);
   }
 
   const groups = {
@@ -1064,7 +1113,15 @@
       ['face', isGlobe ? '海洋' : '立方體'],
       ['person', '清理圓盤'],
       ...(isGlobe ? [['planetLand', '大陸'], ['planetHalo', '大氣光暈']] : [])
-    ]
+    ],
+    ...(isGlobe ? {} : {
+      '展品質感': [
+        ['studioFinish', '展品光線與邊緣'],
+        ['studioLight', '側光明暗對比', 0, 1, .05],
+        ['studioShadow', '底影濃度', 0, .8, .05],
+        ['studioEdge', '共用邊線寬度（px）', 0, 2, .05]
+      ]
+    })
   };
 
   function faceCamera(angle) {

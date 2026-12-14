@@ -35,6 +35,7 @@
     landPercent: 18,
     remainPercent: 1.2,
     softness: 0.019,
+    coastSampling: 1,
 
     // 歷史痕跡
     traces: 48,
@@ -84,6 +85,7 @@
   let ctx, mask, mc;
   let history, hc, im, field, levels, traceLevels, paper;
   let islandTint, edgeWidth, shoreMask, shoreContext, shoreImage, exposed, paintedWaterline;
+  let coastHeight, coastWidth, coastTint;
 
   let elapsed, recorded, paused, currentSeed;
 
@@ -140,13 +142,6 @@
     const G = C.grid;
 
     const peaks = [];
-
-    mask = cv(G, G);
-    mc = mask.getContext('2d');
-    im = mc.createImageData(G, G);
-    shoreMask = cv(G, G);
-    shoreContext = shoreMask.getContext('2d');
-    shoreImage = shoreContext.createImageData(G, G);
 
     field = new Float32Array(G * G);
     islandTint = new Uint8Array(G * G);
@@ -319,6 +314,7 @@
         edgeWidth[px] = Math.max(C.softness, .65 * Math.hypot(dx, dy));
       }
     }
+    buildCoastMasks();
 
     const sorted = field.slice().sort();
 
@@ -384,6 +380,45 @@
     g.stroke();
   }
 
+  function interpolateCell(values, i, stride, x, y) {
+    return mix(mix(values[i], values[i + 1], x), mix(values[i + stride], values[i + stride + 1], x), y);
+  }
+
+  function buildCoastMasks() {
+    const grid = C.grid;
+    const size = Math.min(S, Math.round(grid * C.coastSampling));
+    mask = cv(size, size);
+    mc = mask.getContext('2d');
+    im = mc.createImageData(size, size);
+    shoreMask = cv(size, size);
+    shoreContext = shoreMask.getContext('2d');
+    shoreImage = shoreContext.createImageData(size, size);
+
+    coastHeight = field;
+    coastWidth = edgeWidth;
+    coastTint = islandTint;
+    if (size === grid) return;
+
+    // Resample the existing terrain only for ink coverage at display resolution.
+    coastHeight = new Float32Array(size * size);
+    coastWidth = new Float32Array(size * size);
+    coastTint = new Uint8Array(size * size);
+    const scale = (grid - 1) / size;
+    for (let y = 0; y < size; y++) {
+      const sy = (y + .5) * scale;
+      const row = Math.floor(sy);
+      for (let x = 0; x < size; x++) {
+        const sx = (x + .5) * scale;
+        const col = Math.floor(sx);
+        const i = row * grid + col;
+        const j = y * size + x;
+        coastHeight[j] = interpolateCell(field, i, grid, sx - col, sy - row);
+        coastWidth[j] = interpolateCell(edgeWidth, i, grid, sx - col, sy - row);
+        coastTint[j] = Math.round(interpolateCell(islandTint, i, grid, sx - col, sy - row));
+      }
+    }
+  }
+
   // =====================================
   // 設定陸地顏色
   // =====================================
@@ -398,7 +433,7 @@
 
     for (let i = 0; i < p.length; i += 4) {
 
-      const f = islandTint[i / 4] / 255 * C.landVariation;
+      const f = coastTint[i / 4] / 255 * C.landVariation;
       p[i] = mix(col >> 16, accent >> 16, f);
       p[i + 1] = mix((col >> 8) & 255, (accent >> 8) & 255, f);
       p[i + 2] = mix(col & 255, accent & 255, f);
@@ -417,8 +452,8 @@
 
     const shore = shoreImage.data;
     const guard = 1.15 + C.lineWidth * .65;
-    for (let i = 0; i < field.length; i++) {
-      const relative = (field[i] - h) / edgeWidth[i];
+    for (let i = 0; i < coastHeight.length; i++) {
+      const relative = (coastHeight[i] - h) / coastWidth[i];
       const dry = clamp(.5 + relative, 0, 1);
       p[i * 4 + 3] = 255 * dry * dry * (3 - 2 * dry);
       const covered = clamp(guard + relative, 0, 1);
@@ -440,6 +475,8 @@
     const step = S / (G - 1);
 
     const major = k % C.majorEvery === 0;
+    const style = C.contourStyle;
+    const inset = style === 'inset';
 
     hc.beginPath();
 
@@ -449,15 +486,14 @@
     hc.globalAlpha = clamp(
 
       C.opacity *
-      (major ? C.majorStrength : 1),
+      (major ? C.majorStrength : inset ? mix(.6, 1, k / C.traces) : 1),
 
       0,
       1
     );
 
-    hc.lineWidth =
-      C.lineWidth * (major ? 1.6 : 1);
-    const style = C.contourStyle;
+    hc.lineWidth = C.lineWidth * (major ? (inset ? 1.25 : 1.6) : 1);
+    hc.lineCap = inset ? 'round' : 'butt';
     const dot = Math.max(.6, C.lineWidth * .72);
 
     for (let y = 0; y < G - 1; y++) {
@@ -525,8 +561,18 @@
             hc.moveTo(mx + dot, my);
             hc.arc(mx, my, dot, 0, TAU);
           } else if (style !== 'engraved' || major || Math.floor((mx + my * .78 + k * 4) / 8) % 5 < 3) {
-            hc.moveTo(x0, y0);
-            hc.lineTo(x1, y1);
+            let dx = 0;
+            let dy = 0;
+            if (inset) {
+              const gx = (b - a) + (c - d);
+              const gy = (d - a) + (c - b);
+              const length = Math.hypot(gx, gy) || 1;
+              const offset = hc.lineWidth / 2 + .13;
+              dx = gx / length * offset;
+              dy = gy / length * offset;
+            }
+            hc.moveTo(x0 + dx, y0 + dy);
+            hc.lineTo(x1 + dx, y1 + dy);
           }
         };
 
@@ -639,7 +685,8 @@
       ['speedRatio', '末期／初期水位速度比', 1, 15, .1],
       ['landPercent', '初始陸地（%）', 3, 60, 1],
       ['remainPercent', '末期剩餘原陸地（%）', .1, 60, .1],
-      ['softness', '海岸柔化', .003, .06, .001]
+      ['softness', '海岸柔化', .003, .06, .001],
+      ['coastSampling', '海岸渲染取樣倍率', 1, 1.8, .1]
     ],
     '群島': [
       ['islands', '島嶼核心數', 3, 55, 1],
@@ -653,7 +700,7 @@
       ['grid', '取樣解析度', 180, 600, 20]
     ],
     '歷史痕跡': [
-      ['contourStyle', '等高線筆觸', [['solid', '連續線'], ['stipple', '點刻'], ['ribbon', '雙層暈邊'], ['engraved', '斷續刻線']]],
+      ['contourStyle', '等高線筆觸', [['solid', '連續線'], ['stipple', '點刻'], ['ribbon', '雙層暈邊'], ['engraved', '斷續刻線'], ['inset', '岸內細線']]],
       ['traceSpacing', '等高線間距依據', [['height', '水位'], ['area', '陸地面積']]],
       ['traces', '歷史輪廓間隔數', 5, 140, 1],
       ['opacity', '痕跡透明度', .02, 1, .02],

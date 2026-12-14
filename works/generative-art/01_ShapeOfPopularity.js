@@ -30,6 +30,8 @@
     toneCollapse: 0,
     detailCollapse: 0,
     detailDelay: 0,
+    paperFinish: 0,
+    inkBands: 0,
 
     overlap: 0.13,
     jitter: 0.18,
@@ -114,20 +116,21 @@
     const accent = hue + accentOffset * (restricted ? .16 : 1);
     const dark = rnd() < .55;
     const paperLight = dark ? between(10, 25) : between(73, 88);
-    const bg = 'hsl(' + hue + ' 30% ' + paperLight + '%)';
+    const matte = C.paperFinish;
+    const bg = 'hsl(' + hue + ' ' + mix(30, 19, matte) + '% ' + paperLight + '%)';
 
     const angle = between(0, TAU);
     const dx = 135 * Math.cos(angle);
     const dy = 135 * Math.sin(angle);
     const wash = g.createLinearGradient(120 - dx, 120 - dy, 120 + dx, 120 + dy);
     wash.addColorStop(0, bg);
-    wash.addColorStop(1, 'hsl(' + accent + ' 34% ' + (paperLight + (dark ? 9 : -12)) + '%)');
+    wash.addColorStop(1, 'hsl(' + accent + ' ' + mix(34, 22, matte) + '% ' + (paperLight + (dark ? 9 : -12)) + '%)');
     g.fillStyle = wash;
     g.fillRect(0, 0, 240, 240);
 
     // 版畫底紋的密度與方向獨立於上層構圖。
     g.fillStyle = dark ? '#fff' : '#182126';
-    g.globalAlpha = between(.06, .2);
+    g.globalAlpha = between(.06, .2) * mix(1, .47, matte);
     const grain = integer(90, 480);
     const grainWidth = between(.55, 3.5);
     for (let i = 0; i < grain; i++) {
@@ -149,8 +152,8 @@
       g.translate(120 + distance * Math.cos(direction), 120 + distance * Math.sin(direction));
       g.rotate(between(0, TAU));
       g.scale(scale, scale * between(.56, 1.35));
-      g.globalAlpha = i === 0 ? between(.72, .96) : between(.28, .69);
-      drawMotif(g, motif, ink, dark);
+      g.globalAlpha = i === 0 ? between(.72, .96) : between(.28, .69) * mix(1, .64, matte);
+      drawMotif(g, motif, ink, dark, i === 0 ? matte : 0);
       g.restore();
     }
 
@@ -160,6 +163,16 @@
       g.lineWidth = between(.6, 1.6);
       const inset = between(6, 17);
       g.strokeRect(inset, inset, 240 - inset * 2, 240 - inset * 2);
+    }
+    if (matte > 0) {
+      g.globalAlpha = .76 * matte;
+      g.strokeStyle = bg;
+      g.lineWidth = 8;
+      g.strokeRect(2, 2, 236, 236);
+      g.globalAlpha = .33 * matte;
+      g.strokeStyle = dark ? '#e4d7c0' : '#fff8e9';
+      g.lineWidth = 2;
+      g.strokeRect(1, 1, 238, 238);
     }
     return { c, family, bg };
   }
@@ -173,14 +186,26 @@
     const size = Math.min(art.c.width, Math.max(16, Math.round(240 * (1 - detail))));
     const c = cv(size);
     const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(art.c, 0, 0, size, size);
+    if (C.inkBands && detail > 0) {
+      // Consolidate fine marks before grading them into a few ink values.
+      const sample = cv(Math.max(8, Math.round(size * mix(1, .48, late))));
+      sample.getContext('2d').drawImage(art.c, 0, 0, sample.width, sample.height);
+      g.drawImage(sample, 0, 0, size, size);
+    } else {
+      g.drawImage(art.c, 0, 0, size, size);
+    }
     const image = g.getImageData(0, 0, size, size);
     const data = image.data;
     const bands = Math.max(3, Math.round(20 * (1 - detail)));
     for (let i = 0; i < data.length; i += 4) {
       const light = lightness(data[i], data[i + 1], data[i + 2]);
       const simplified = detail > 0 ? Math.round(light * bands) / bands : light;
-      const shade = mix(simplified, inkLight + (simplified - .5) * .105, tone);
+      let shade = mix(simplified, inkLight + (simplified - .5) * .105, tone);
+      if (C.inkBands && late > 0) {
+        const levels = C.inkBands - 1;
+        const ink = levels ? Math.round(light * levels) / levels : .5;
+        shade = mix(shade, inkLight + (ink - .5) * mix(.24, .115, tone), late);
+      }
       for (let channel = 0; channel < 3; channel++) {
         const ink = targetInk[channel];
         // Anchor the ink at its own luminance so successive tinting keeps tonal detail.
@@ -190,10 +215,10 @@
       }
     }
     g.putImageData(image, 0, 0);
-    return { ...art, c, flat: detail > .58 };
+    return { ...art, c, flat: !C.inkBands && detail > .58 };
   }
 
-  function drawMotif(g, motif, hue, dark) {
+  function drawMotif(g, motif, hue, dark, emphasisAmount) {
     const phase = between(0, TAU);
     const lines = integer(12, 36);
     const frequency = between(1.5, 4.5);
@@ -208,7 +233,7 @@
       const light = dark ? mix(46, 82, p) : mix(29, 58, p);
       g.strokeStyle = 'hsl(' + (hue + twist * p * 38) + ' ' +
         (emphasis ? 78 : 55) + '% ' + (light + (emphasis ? 8 : 0)) + '%)';
-      g.lineWidth = width * (emphasis ? 1.45 : .76);
+      g.lineWidth = width * (emphasis ? mix(1.45, 2.1, emphasisAmount) : .76);
 
       if (motif === 0) {
         const y = mix(-99, 99, p ** 1.2);
@@ -560,7 +585,9 @@
       ['lateNovelty', '色彩模式末期原創率', .15, 1, .05],
       ['toneCollapse', '末期深淺統一強度', 0, 1, .01],
       ['detailCollapse', '末期細節簡化強度', 0, 1, .01],
-      ['detailDelay', '前期保留細節比例', 0, .8, .02]
+      ['detailDelay', '前期保留細節比例', 0, .8, .02],
+      ['paperFinish', '霧面紙張與主筆觸', 0, 1, .05],
+      ['inkBands', '末期墨色階數（0 經典）', 0, 6, 1]
     ]
   };
 
@@ -582,7 +609,7 @@
 
     P5Hub.mount({
       canvas, settings: C, groups, reset,
-      integers: ['grid', 'minRes'],
+      integers: ['grid', 'minRes', 'inkBands'],
       setPaused: value => { paused = value; },
       actions: [{ id: 'finish', label: '最終畫面', run: finish }]
     });
