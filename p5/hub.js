@@ -34,6 +34,9 @@
   let pageSize = 0;
   let zoom = 100;
   let pan = false;
+  let audioContext, score;
+  let scoreWanted = false;
+  let recording = false;
   let presenting = initial.get('present') === '1';
   let panelOpen = matchMedia('(min-width: 701px) and (min-height: 320px)').matches;
   const origin = location.protocol === 'file:' ? 'null' : location.origin;
@@ -45,6 +48,19 @@
 
   function command(id, payload = {}) {
     if (meta) send('command', { command: id, ...payload });
+  }
+
+  function syncScore() {
+    const available = Boolean(meta?.values.soundtrack);
+    const playing = available && scoreWanted && !recording;
+    $('soundtrack').hidden = !available;
+    $('soundtrack').setAttribute('aria-pressed', playing);
+    if (playing && !score) score = P5HubScore.create(audioContext, audioContext.destination, work.id);
+    if (!playing && score) {
+      score.close();
+      score = undefined;
+    }
+    command('score-listen', { enabled: playing });
   }
 
   function syncPreview(resetPan = false) {
@@ -328,6 +344,8 @@
   }
 
   function selectWork(id, presetId, requestedSeed) {
+    score?.close();
+    score = undefined;
     work = P5HubWorks.find(item => item.id === id) ?? P5HubWorks[0];
     activePreset = findBuiltInPreset(presetId);
     seedOverride = P5HubParseSeed(requestedSeed);
@@ -344,6 +362,7 @@
     }
     $('pause').disabled = $('screenshot').disabled = true;
     $('video').disabled = true;
+    $('soundtrack').hidden = true;
     $('work-title').textContent = work.title;
     $('status').textContent = '載入作品中…';
     $('notice').textContent = '';
@@ -425,6 +444,7 @@
     updateLocation();
     $('pause').disabled = $('screenshot').disabled = false;
     $('video').disabled = false;
+    syncScore();
     updatePause(data.paused);
     $('screenshot').title = 'S · PNG ' + data.width + ' × ' + data.height;
     $('status').textContent = data.width + ' × ' + data.height;
@@ -501,6 +521,7 @@
         const modified = Object.entries(data.values).some(([key, value]) => value !== meta.values[key]);
         meta.seed = data.seed;
         meta.values = data.values;
+        syncScore();
         seedOverride = data.seedOverride;
         if (data.patch) {
           for (const id of data.patch) draft[id] = data.values[id];
@@ -533,7 +554,11 @@
         schedulePreset();
         break;
       case 'pause':
+        if (data.paused) score?.mute();
         updatePause(data.paused);
+        break;
+      case 'score':
+        score?.update(data);
         break;
       case 'status':
         $('status').textContent = data.text;
@@ -558,8 +583,25 @@
   $('pause').addEventListener('click', () => command('pause'));
   $('screenshot').addEventListener('click', () => command('screenshot'));
   $('video').addEventListener('click', () => P5HubVideo.open({
-    id: work.id, seed: meta.seed, values: { ...meta.values }, width: meta.width, height: meta.height
+    id: work.id, seed: meta.seed, values: { ...meta.values }, width: meta.width, height: meta.height,
+    recordingChanged(value) {
+      recording = value;
+      command('freeze-preview', { enabled: value });
+      syncScore();
+    }
   }));
+  $('soundtrack').addEventListener('click', async () => {
+    try {
+      if (!scoreWanted) {
+        audioContext ??= P5HubScore.context();
+        await audioContext.resume();
+      }
+      scoreWanted = !scoreWanted;
+      syncScore();
+    } catch {
+      $('notice').textContent = '瀏覽器未能啟用配樂。';
+    }
+  });
   $('present').addEventListener('click', () => setPresentation(true));
   $('parameters').addEventListener('click', () => { panelOpen = !panelOpen; showPanel(); });
   $('fit').addEventListener('click', () => shortcut('fit'));

@@ -14,6 +14,7 @@
   const loading = document.getElementById('loading');
   const storageKey = work && 'p5-hub:v1:settings:' + work.id;
   const exporting = query.get('export') === '1';
+  const steppedExport = exporting && query.get('step') === '1';
   const loopDefaults = { loopMode: 'off', loopHold: 1.2, loopFade: .65 };
   const loopFields = [
     ['loopMode', '循環模式', [['off', '關閉'], ['same', '使用相同種子'], ['new', '每輪更換種子']]],
@@ -33,6 +34,11 @@
   let lastTap = 0;
   let lastReport = -Infinity;
   let loopElapsed = 0;
+  let stopAtLoop = false;
+  let scoreListening = false;
+  let lastScore = -Infinity;
+  let previewFrozen = false;
+  let frameMillis, scoreState, loopEnded;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -161,10 +167,13 @@
   function runCommand(data) {
     if (exporting) {
       if (data.command === 'start-export') {
+        stopAtLoop = Boolean(data.stopAtLoop);
+        scoreListening = Boolean(data.audio);
         applyValues(data.values);
         seed = P5HubParseSeed(data.seed) ?? seed;
         sketch.reset(seed);
         sketch.setPaused?.(true);
+        if (steppedExport) window.noLoop();
         window.redraw?.();
         requestAnimationFrame(() => requestAnimationFrame(() => notify('export-ready')));
       } else if (data.command === 'resume-export') {
@@ -173,6 +182,18 @@
       return;
     }
     switch (data.command) {
+      case 'score-listen':
+        scoreListening = Boolean(data.enabled);
+        break;
+      case 'freeze-preview':
+        if (data.enabled && window.isLooping?.()) {
+          window.noLoop();
+          previewFrozen = true;
+        } else if (!data.enabled && previewFrozen) {
+          previewFrozen = false;
+          window.loop();
+        }
+        break;
       case 'pause':
         setPaused(!paused);
         break;
@@ -210,6 +231,10 @@
         Object.assign(sketch.settings, loopDefaults);
         groups['循環播放'] = loopFields;
       }
+      if (sketch.score) {
+        sketch.settings.soundtrack = false;
+        groups['配樂'] = [['soundtrack', '包含作品配樂']];
+      }
       defaults = { ...sketch.settings };
       fields = Object.entries(groups).flatMap(([group, specs]) =>
         specs.map(([id, label, min, max, step]) => {
@@ -240,6 +265,7 @@
       if (!builtIn && seedOverride === undefined) saveSettings();
     },
     pause: setPaused,
+    frameMillis: () => frameMillis ?? window.deltaTime,
     cycle(complete, seconds, background) {
       const { loopMode, loopHold, loopFade } = sketch.settings;
       if (loopMode === 'off') return;
@@ -248,6 +274,12 @@
         return;
       }
       if (!paused) loopElapsed += seconds;
+      if (stopAtLoop && !paused && loopElapsed >= loopHold) {
+        loopEnded = true;
+        setPaused(true);
+        notify('export-finished');
+        return;
+      }
       const fade = clamp((loopElapsed - loopHold) / loopFade, 0, 1);
       if (fade > 0) {
         const context = canvas.getContext('2d');
@@ -270,12 +302,36 @@
       notify('settings', { ...state(), patch });
       saveSettings();
     },
+    score(time, progress, stage) {
+      if (steppedExport) {
+        scoreState = { time, progress, stage, seed, paused };
+        return;
+      }
+      if (!scoreListening || !sketch.settings.soundtrack || performance.now() - lastScore < 45) return;
+      lastScore = performance.now();
+      notify('score', { time, progress, stage, seed, paused });
+    },
     report(text, progress) {
       if (!embedded || performance.now() - lastReport < 100) return;
       lastReport = performance.now();
       notify('status', { text, progress });
     }
   };
+
+  if (steppedExport) {
+    window.P5HubRenderFrame = milliseconds => {
+      if (!canvas || !Number.isFinite(milliseconds) || milliseconds < 0 || milliseconds > 50) {
+        throw new Error('Invalid frame step');
+      }
+      frameMillis = milliseconds;
+      try {
+        window.draw();
+        return { score: scoreState, done: loopEnded === true };
+      } finally {
+        frameMillis = undefined;
+      }
+    };
+  }
 
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== origin ||

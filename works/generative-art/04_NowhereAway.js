@@ -891,6 +891,7 @@
       '正面 ' + counts[0] + '｜背面 ' + counts[2] +
       '｜總數 ' + P.length + current + '｜' + elapsed.toFixed(1) + ' 秒'
     );
+    P5Hub.score(elapsed, 0, cleaner.stage);
   }
 
   function matteColor(base, amount) {
@@ -1154,6 +1155,7 @@
     if (isGlobe) globeRenderer = P5Hub.createGlobeRenderer(S, L);
 
     P5Hub.mount({
+      score: !isGlobe,
       canvas, settings: C, groups, reset,
       integers: ['count', 'lanes', 'collisionPasses'],
       validate: () => { C.maxSize = Math.max(C.minSize, C.maxSize); },
@@ -1208,7 +1210,7 @@
 
     if (!paused) {
 
-      acc += Math.min(deltaTime, 50) / 1000;
+      acc += Math.min(P5Hub.frameMillis(), 50) / 1000;
 
       while (acc >= DT) {
 

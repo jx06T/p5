@@ -11,6 +11,13 @@ window.P5HubWorks = [
     file: '../works/generative-art/04_NowhereAway.js', dependencies: ['../works/generative-art/04_GlobeRenderer.js'] }
 ];
 
+window.P5HubVideoBatch = [
+  { id: 'shape-of-popularity', preset: '01O', seed: 40208, duration: 60, stopAtLoop: true },
+  { id: 'scale-of-time', preset: '02M', seed: 2748773507, duration: 45, stopAtLoop: true },
+  { id: 'one-centimeter', preset: '03S', seed: 1926890838, duration: 60, stopAtLoop: true },
+  { id: 'nowhere-away', preset: '04S', seed: 2384, duration: 95 }
+];
+
 window.P5HubParseSeed = value => {
   if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff ? value : undefined;

@@ -81,7 +81,7 @@
       style('01N', '精選版畫', '用波紋、輪花和葉影作主圖，減少干擾主圖的底紋與疊印。', 40208,
         { ...warmPrint, motifStyle:'curated', paperFinish:.35, minRes:66, detailDelay:.54 }),
       style('01O', '散貼循環', '粗糙的赭色印張疊滿一輪後，淡回深色底板，再用新種子開始。', 40208,
-        { ...warmPrint, lateDisorder:.72, loopMode:'new' })
+        { ...warmPrint, lateDisorder:.72, loopMode:'new', soundtrack:true })
     ],
     'scale-of-time': [
       style('02A', '原作・時間切片', '由疏至密的七色色帶與細纖維，保留原始節奏。', 2207),
@@ -109,7 +109,7 @@
         { ...fineRings, ...bands('#221e32','#ffe6c6','#cca8ac','#9480ae','#725e96','#c29ab2','#8c81a5','#e5c5bb'),
           textureStyle:'silk', grainFlow:1, textureStrength:1.7, ringHierarchy:.6, bandOpacity:.42, duration:13 }),
       style('02M', '炭火金輪循環', '炭火金輪長成後停留兩秒半，再淡回深炭底色並開始下一輪。', 2748773507,
-        { ...emberRings, ...galleryLoop })
+        { ...emberRings, ...galleryLoop, soundtrack:true })
     ],
     'one-centimeter': [
       style('03A', '原作・海平版畫', '保留藍灰與淡綠，加入兩座大島與細薄的淹沒痕跡。', 1209,
@@ -150,10 +150,10 @@
           lineWidth:.52, opacity:.6, majorStrength:1.15 }),
       style('03R', '灰藍退白', '灰藍海與淡紫群島沿用微調 i3。水位升至末段，海面逐漸漂白。', 1335841377,
         { ...slateCoast, whitening:1, whiteningStart:.57 }),
-      style('03S', '粉砂白岸', '從細線開始記錄潮位，較疏的細線襯出淡淡的主線。海面轉白後停留，再換種子重播。', 1335841377,
+      style('03S', '粉砂白岸', '從細線開始記錄潮位，暖白海面維持底色，淡淡的主線每隔四道出現。', 1335841377,
         { ...slateCoast, sea:siltCoast.sea, land:siltCoast.land, landAccent:siltCoast.landAccent,
-          trace:siltCoast.trace, major:siltCoast.major, whitening:1, whiteningStart:.57, thinOuterContour:true,
-          traces:28, majorStrength:1.35, ...galleryLoop })
+          trace:siltCoast.trace, major:siltCoast.major, thinOuterContour:true,
+          traces:28, majorEvery:4, majorStrength:1.35, ...galleryLoop, soundtrack:true })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),
@@ -187,7 +187,7 @@
           sideRetention:.36, collisionPasses:4, rotationPeriod:31, turnoverFrontSlowdown:0, tilt:-16, zoom:1.1,
           autoRotate:true, planetLand:'#94ae84', planetHalo:'#639aae' }),
       style('04S', '霧面立方', '柔和側光、細邊與底影襯出礦物碎屑；小圓盤在翻面後定點浮現。', 2384,
-        matteCube),
+        { ...matteCube, soundtrack:true }),
       style('04T', '鈷藍碎瓷', '暖灰展台襯出骨白立方體，深淺鈷藍的碎瓷被推開，翻面後重新落成一堆。', 2384,
         { ...matteCube, bg:'#b8b2a7', face:'#e3e0d5', person:'#253858', shardPalette:'cobalt', studioLight:.7, studioShadow:.4 }),
       style('04U', '炭紙庫房', '鏽褐底上的沙色紙面承接炭黑與黃銅色薄片，回程輕擠時可以看見紙屑轉向。', 2384,

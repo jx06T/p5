@@ -692,7 +692,7 @@
     pc = paper.getContext('2d');
 
     P5Hub.mount({
-      canvas, settings: C, groups, reset, loop: true,
+      canvas, settings: C, groups, reset, loop: true, score: true,
       integers: ['grid', 'minRes', 'inkBands'],
       setPaused: value => { paused = value; },
       actions: [{ id: 'finish', label: '最終畫面', run: finish }]
@@ -700,7 +700,7 @@
   };
 
   window.draw = () => {
-    const seconds = Math.min(deltaTime, 100) / 1000;
+    const seconds = Math.min(P5Hub.frameMillis(), 100) / 1000;
     const looping = C.loopMode !== 'off';
 
     if (!paused) {
@@ -736,7 +736,9 @@
     }
 
     render();
-    P5Hub.cycle(finalPrints >= slots.length && !pending.length, seconds, BACKGROUND);
+    const complete = finalPrints >= slots.length && !pending.length;
+    P5Hub.score(time, Math.min(1, time / C.duration), complete ? 'hold' : '');
+    P5Hub.cycle(complete, seconds, BACKGROUND);
 
     const families = new Set(slots.filter(Boolean).map(p => p.family)).size;
     P5Hub.report(
