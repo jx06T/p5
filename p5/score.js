@@ -10,7 +10,7 @@
   const referenceFiles = {
     'shape-of-popularity': '01-shape-of-popularity.flac',
     'scale-of-time': '02-scale-of-time.flac',
-    'one-centimeter': '03-one-centimeter.flac',
+    'one-centimeter': '03-one-centimeter-quiet-surf.flac',
     'nowhere-away': '04-nowhere-away.flac'
   };
   const decoded = new WeakMap();
