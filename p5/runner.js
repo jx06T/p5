@@ -37,6 +37,7 @@
   let stopAtLoop = false;
   let scoreListening = false;
   let lastScore = -Infinity;
+  let lastScoreStage;
   let previewFrozen = false;
   let frameMillis, scoreState, loopEnded;
 
@@ -307,8 +308,11 @@
         scoreState = { time, progress, stage, stageDuration, seed, paused };
         return;
       }
-      if (!scoreListening || !sketch.settings.soundtrack || performance.now() - lastScore < 45) return;
-      lastScore = performance.now();
+      if (!scoreListening || !sketch.settings.soundtrack) return;
+      const now = performance.now();
+      if (stage === lastScoreStage && now - lastScore < 45) return;
+      lastScoreStage = stage;
+      lastScore = now;
       notify('score', { time, progress, stage, stageDuration, seed, paused });
     },
     report(text, progress) {

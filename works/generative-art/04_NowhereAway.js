@@ -891,7 +891,8 @@
       '正面 ' + counts[0] + '｜背面 ' + counts[2] +
       '｜總數 ' + P.length + current + '｜' + elapsed.toFixed(1) + ' 秒'
     );
-    P5Hub.score(elapsed, 0, cleaner.stage, cleaner.stage === 'flip' ? C.flipSeconds : undefined);
+    const cueSeconds = cleaner.stage === 'flip' ? C.flipSeconds : C.dropSeconds;
+    P5Hub.score(elapsed, 0, cleaner.stage, cueSeconds);
   }
 
   function matteColor(base, amount) {

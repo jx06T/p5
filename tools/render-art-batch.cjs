@@ -8,10 +8,10 @@ const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 
 const root = path.resolve(__dirname, '..');
-const [destination, sizeArg = '1024', fpsArg = '60'] = process.argv.slice(2);
+const [destination, sizeArg = '1024', fpsArg = '60', ...requested] = process.argv.slice(2);
 const size = Number(sizeArg), fps = Number(fpsArg);
 if (!destination || !Number.isInteger(size) || size < 120 || size > 2880 || size % 2 || ![30, 60].includes(fps)) {
-  throw Error('Usage: node tools/render-art-batch.cjs <output-directory> [even-size] [30|60]');
+  throw Error('Usage: node tools/render-art-batch.cjs <output-directory> [even-size] [30|60] [preset IDs...]');
 }
 const out = path.resolve(destination);
 fs.mkdirSync(out, { recursive: true });
@@ -21,7 +21,7 @@ const chromePath = process.env.P5_CHROME || (process.platform === 'win32' ?
 const ffmpeg = process.env.P5_FFMPEG || 'ffmpeg';
 const run = promisify(execFile);
 
-async function renderBatch(size, fps) {
+async function renderBatch(size, fps, requested) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -49,6 +49,14 @@ async function renderBatch(size, fps) {
     const res = await fetch(url, { method: 'POST', body });
     if (!res.ok) throw Error(await res.text());
   }
+  function encodeFrame() {
+    // Synchronous snapshots avoid waiting for a separate browser task between fixed steps.
+    if (typeof Uint8Array.fromBase64 === 'function') {
+      const image = canvas.toDataURL('image/jpeg', .96);
+      return Uint8Array.fromBase64(image.slice(image.indexOf(',') + 1));
+    }
+    return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .96));
+  }
   function wav(buffer, frames) {
     const channels = buffer.numberOfChannels;
     const raw = new ArrayBuffer(44 + frames * channels * 2);
@@ -73,7 +81,12 @@ async function renderBatch(size, fps) {
     }
     return new Blob([raw], { type: 'audio/wav' });
   }
-  for (const clip of P5HubVideoBatch) {
+  const clips = requested.length ?
+    P5HubVideoBatch.filter(clip => requested.includes(clip.preset)) : P5HubVideoBatch;
+  if (new Set(requested).size && clips.length !== new Set(requested).size) {
+    throw Error('Unknown preset in the requested batch');
+  }
+  for (const clip of clips) {
     const { id, preset, seed, duration, stopAtLoop } = clip;
     const channel = preset + '-frames';
     const params = new URLSearchParams({ id, preset, seed, channel, export: '1', step: '1' });
@@ -100,13 +113,21 @@ async function renderBatch(size, fps) {
     let frames = 0;
     let done = false;
     let buffer = [];
+    let stage;
     for (; frames < duration * fps && !done; frames++) {
       const step = frames === 0 ? 0 : 1000 / fps;
       const state = frame.contentWindow.P5HubRenderFrame(step);
       done = state.done;
-      if (frames % 3 === 0 && state.score && !done) score.update({ ...state.score, at: frames / fps });
+      if (state.score && !done && (frames % 3 === 0 || state.score.stage !== stage)) {
+        if (id === 'nowhere-away' && state.score.stage !== stage &&
+            (state.score.stage === 'flip' || stage === 'flip')) {
+          await post('/cue', state.score.stage + ' @ frame ' + frames);
+        }
+        stage = state.score.stage;
+        score.update({ ...state.score, at: frames / fps });
+      }
       ctx.drawImage(source, (size - width) / 2, (size - height) / 2, width, height);
-      const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .96));
+      const image = await encodeFrame();
       if (!image) throw Error('Unable to render frame ' + frames);
       buffer.push(image);
       if (buffer.length === 16) {
@@ -194,6 +215,9 @@ const server = http.createServer(async (request, response) => {
         case '/progress':
           console.log(current.name, await read(request), 's');
           break;
+        case '/cue':
+          console.log(current.name, await read(request));
+          break;
         case '/finish': {
           const frames = Number(await read(request));
           current.encoder.stdin.end();
@@ -219,7 +243,7 @@ const server = http.createServer(async (request, response) => {
       response.writeHead(204).end();
     } else if (url.pathname === '/p5/__batch') {
       const page = '<!doctype html><body><script src="works.js"></script><script src="score.js"></script><script>' +
-        '(' + renderBatch.toString() + ')(' + size + ',' + fps + ').catch(error => ' +
+        '(' + renderBatch.toString() + ')(' + size + ',' + fps + ',' + JSON.stringify(requested) + ').catch(error => ' +
         'fetch("/error",{method:"POST",body:String(error.stack)}));</script>';
       response.writeHead(200, { 'Content-Type': 'text/html;charset=utf-8' }).end(page);
     } else {

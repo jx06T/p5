@@ -182,6 +182,26 @@
         landing.frequency.setValueAtTime(102, now);
         landing.frequency.exponentialRampToValueAtTime(47, now + .23);
         envelope(landing, bus, now, .59, .14, .022);
+        const settling = state.stageDuration ?? 2.4;
+        if (settling > 0) {
+          for (const [offset, pitch, level, pan] of [
+            [.035, 1760, .088, -.28], [.11, 2310, .076, .31], [.22, 1550, .059, -.19],
+            [.4, 1950, .044, .23], [.63, 1250, .029, -.12], [.85, 1050, .019, .11]
+          ]) {
+            const piece = context.createBufferSource();
+            piece.buffer = noise;
+            const band = context.createBiquadFilter();
+            band.type = 'bandpass';
+            band.frequency.value = pitch;
+            band.Q.value = 1.1;
+            const stereo = context.createStereoPanner();
+            stereo.pan.value = pan;
+            band.connect(stereo);
+            stereo.connect(bus);
+            envelope(piece, band, now + offset * settling, .16, level, .009);
+            piece.onended = () => { band.disconnect(); stereo.disconnect(); };
+          }
+        }
       }
     }
 
