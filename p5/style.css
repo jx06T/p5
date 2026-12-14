@@ -64,6 +64,14 @@ button:disabled { opacity: .45; cursor: default; }
 }
 
 #work { max-width: 100%; }
+.exhibition-link {
+  padding: .25rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  color: var(--accent);
+  text-decoration: none;
+}
+.exhibition-link:hover { background: #384340; }
 .zoom-input { display: flex; align-items: center; gap: .2rem; }
 #zoom { width: 4.25rem; padding-left: .3rem; }
 

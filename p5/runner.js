@@ -15,6 +15,7 @@
   const storageKey = work && 'p5-hub:v1:settings:' + work.id;
   const exporting = query.get('export') === '1';
   const steppedExport = exporting && query.get('step') === '1';
+  const exhibition = query.get('exhibition') === '1';
   const loopDefaults = { loopMode: 'off', loopHold: 1.2, loopFade: .65 };
   const loopFields = [
     ['loopMode', '循環模式', [['off', '關閉'], ['same', '使用相同種子'], ['new', '每輪更換種子']]],
@@ -38,6 +39,7 @@
   let scoreListening = false;
   let lastScore = -Infinity;
   let lastScoreStage;
+  let lastPushCue;
   let previewFrozen = false;
   let frameMillis, scoreState, loopEnded;
 
@@ -56,7 +58,7 @@
   }
 
   function saveSettings() {
-    if (exporting) return;
+    if (exporting || exhibition) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify({ seed, values: sketch.settings }));
     } catch {
@@ -225,6 +227,8 @@
 
   window.P5Hub = {
     variant: work?.variant,
+    exhibition,
+    exhibitionDuration: exhibition && P5HubVideoBatch.find(item => item.id === work?.id)?.duration,
     mount(options) {
       sketch = options;
       const groups = { ...sketch.groups };
@@ -250,6 +254,10 @@
       const saved = builtIn ?? loadSettings();
       seed = seedOverride ?? P5HubParseSeed(saved.seed) ?? freshSeed();
       applyValues(saved.values);
+      if (exhibition && sketch.loop) {
+        sketch.settings.loopMode = 'new';
+        if (work.id === 'nowhere-away') sketch.settings.loopHold = 0;
+      }
       sketch.reset(seed);
       canvas = sketch.canvas;
       canvas.classList.add('hub-canvas');
@@ -303,17 +311,19 @@
       notify('settings', { ...state(), patch });
       saveSettings();
     },
-    score(time, progress, stage, stageDuration) {
+    score(time, progress, stage, stageDuration, cues = {}) {
+      const { pushCue } = cues;
       if (steppedExport) {
-        scoreState = { time, progress, stage, stageDuration, seed, paused };
+        scoreState = { time, progress, stage, stageDuration, seed, paused, ...cues };
         return;
       }
       if (!scoreListening || !sketch.settings.soundtrack) return;
       const now = performance.now();
-      if (stage === lastScoreStage && now - lastScore < 45) return;
+      if (stage === lastScoreStage && pushCue === lastPushCue && now - lastScore < 45) return;
       lastScoreStage = stage;
+      lastPushCue = pushCue;
       lastScore = now;
-      notify('score', { time, progress, stage, stageDuration, seed, paused });
+      notify('score', { time, progress, stage, stageDuration, seed, paused, ...cues });
     },
     report(text, progress) {
       if (!embedded || performance.now() - lastReport < 100) return;
@@ -323,6 +333,12 @@
   };
 
   if (steppedExport) {
+    window.P5HubScoreAt = time => {
+      if (!sketch?.scoreAt || !Number.isFinite(time) || time < 0) {
+        throw new Error('Invalid time or sketch for soundtrack sampling');
+      }
+      return { time, progress: 0, seed, paused: false, ...sketch.scoreAt(time) };
+    };
     window.P5HubRenderFrame = milliseconds => {
       if (!canvas || !Number.isFinite(milliseconds) || milliseconds < 0 || milliseconds > 50) {
         throw new Error('Invalid frame step');

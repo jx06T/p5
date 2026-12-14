@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171819">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="exhibition.css">
+  <script src="works.js" defer></script>
+  <script src="score.js" defer></script>
+  <script src="exhibition.js" defer></script>
+  <title>生成藝術展</title>
+</head>
+<body>
+  <main id="gallery" class="gallery">
+    <header class="gallery-header">
+      <h1>生成藝術展</h1>
+    </header>
+    <nav id="works" class="works" aria-label="四件參展作品"></nav>
+    <noscript>請開啟 JavaScript 觀看展覽。</noscript>
+  </main>
+
+  <main id="detail" class="detail" hidden>
+    <header class="detail-toolbar">
+      <a id="back" class="glass control" href="exhibition.html"><span aria-hidden="true">←</span> 作品一覽</a>
+      <div class="glass playback" aria-label="播放控制">
+        <button id="pause" class="control" type="button" disabled>暫停</button>
+        <button id="sound" class="control" type="button" aria-pressed="false" disabled>開啟聲音</button>
+        <button id="statement-toggle" class="control" type="button" aria-controls="statement" aria-expanded="false" hidden>展開說明</button>
+        <button id="fullscreen" class="control" type="button" aria-pressed="false">全螢幕</button>
+      </div>
+    </header>
+    <div class="detail-grid">
+      <div class="screen-slot">
+        <div id="screen" class="screen">
+          <iframe id="viewer" title="作品動畫" tabindex="-1"></iframe>
+          <p id="loading" class="loading glass" role="status">作品載入中…</p>
+        </div>
+      </div>
+      <article id="statement" class="glass statement" aria-labelledby="work-title">
+        <header>
+          <p id="work-english" class="work-english" lang="en"></p>
+          <h1 id="work-title" tabindex="-1"></h1>
+          <p id="theme" class="theme"></p>
+        </header>
+        <div class="concept">
+          <h2>創作理念</h2>
+          <p id="concept"></p>
+        </div>
+        <p id="sound-status" class="sound-status" role="status" hidden></p>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

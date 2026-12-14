@@ -153,7 +153,7 @@
       style('03S', '粉砂白岸', '從細線開始記錄潮位，暖白海面維持底色，淡淡的主線每隔四道出現。', 1335841377,
         { ...slateCoast, sea:siltCoast.sea, land:siltCoast.land, landAccent:siltCoast.landAccent,
           trace:siltCoast.trace, major:siltCoast.major, thinOuterContour:true,
-          traces:28, majorEvery:4, majorStrength:1.35, ...galleryLoop, soundtrack:true })
+          traces:28, majorEvery:4, majorStrength:1.35, ...galleryLoop, loopHold:2.1, soundtrack:true })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),

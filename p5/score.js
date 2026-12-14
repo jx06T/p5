@@ -10,8 +10,8 @@
   const referenceFiles = {
     'shape-of-popularity': '01-shape-of-popularity.flac',
     'scale-of-time': '02-scale-of-time.flac',
-    'one-centimeter': '03-one-centimeter-quiet-surf.flac',
-    'nowhere-away': '04-nowhere-away.flac'
+    'one-centimeter': '03-one-centimeter-soft-hold.flac',
+    'nowhere-away': '04-nowhere-away-background.flac'
   };
   const decoded = new WeakMap();
 
@@ -24,16 +24,17 @@
       decoded.set(context, scores);
     }
     if (!scores.has(id)) {
-      const buffer = fetch('audio/' + file)
-        .then(response => {
-          if (!response.ok) throw Error('Unable to load soundtrack: ' + file);
-          return response.arrayBuffer();
-        })
-        .then(bytes => context.decodeAudioData(bytes))
-        .catch(error => {
-          scores.delete(id);
-          throw error;
-        });
+      const load = name => fetch('audio/' + name).then(response => {
+        if (!response.ok) throw Error('Unable to load soundtrack: ' + name);
+        return response.arrayBuffer();
+      }).then(bytes => context.decodeAudioData(bytes));
+      const reference = id === 'nowhere-away' ?
+        Promise.all([load(file), load('04-nowhere-away-sweeps.flac')]).then(([bed, sweeps]) => ({ bed, sweeps })) :
+        load(file);
+      const buffer = reference.catch(error => {
+        scores.delete(id);
+        throw error;
+      });
       scores.set(id, buffer);
     }
     return scores.get(id);
@@ -89,6 +90,8 @@
   function create(context, output, id, volume = .68, reference) {
     const composition = music[id];
     if (!composition) return null;
+    const bed = reference?.bed ?? reference;
+    const sweeps = reference?.sweeps;
     const mix = context.createGain();
     mix.gain.value = volume;
     mix.connect(output);
@@ -126,6 +129,42 @@
       source.stop(at + duration + .015);
     }
 
+    function sweepEcho(source, now, seconds, offline) {
+      const highpass = context.createBiquadFilter();
+      highpass.type = 'highpass';
+      highpass.frequency.value = 125;
+      const lowpass = context.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.value = 2800;
+      source.connect(highpass);
+      highpass.connect(lowpass);
+
+      const send = context.createGain();
+      // Feed the body of the playing sweep into the delays, gently rounding its initial attack.
+      send.gain.setValueAtTime(0, now + .025);
+      send.gain.linearRampToValueAtTime(1, now + .32);
+      send.gain.setValueAtTime(1, now + .73);
+      send.gain.linearRampToValueAtTime(0, now + 1.17);
+      lowpass.connect(send);
+      const tail = context.createGain();
+      const tailAfterFlip = .78;
+      tail.gain.setValueAtTime(1, now + Math.max(0, seconds - .08));
+      tail.gain.linearRampToValueAtTime(0, now + seconds + tailAfterFlip);
+      tail.connect(bus);
+      for (const [delay, level] of [
+        [.11, .33], [.22, .25], [.34, .19], [.47, .125], [.59, .09], [.73, .075], [.85, .045], [.96, .034]
+      ]) {
+        const repeat = context.createDelay(seconds);
+        repeat.delayTime.value = seconds * delay;
+        const tap = context.createGain();
+        tap.gain.value = level;
+        send.connect(repeat);
+        repeat.connect(tap);
+        tap.connect(tail);
+      }
+      if (!offline) setTimeout(() => tail.disconnect(), (seconds + tailAfterFlip + .12) * 1000);
+    }
+
     function referenceScore(state, last, restart) {
       const { time, stage, at } = state;
       const now = at ?? context.currentTime;
@@ -137,11 +176,11 @@
           sample.stop(now + .14);
           sample = undefined;
         }
-        if (time < reference.duration) {
+        if (time < bed.duration) {
           sample = context.createBufferSource();
           sampleGain = context.createGain();
           sampleGain.gain.setValueAtTime(time < .1 ? 1 : .0001, now);
-          sample.buffer = reference;
+          sample.buffer = bed;
           sample.connect(sampleGain);
           sampleGain.connect(bus);
           const node = sample;
@@ -158,13 +197,24 @@
         sampleGain.gain.setTargetAtTime(level, now, .09);
         referenceLevel = level;
       }
-      if (id !== 'nowhere-away' || stage === last?.stage || restart) return;
-      if (stage === 'flip') {
-        const seconds = state.stageDuration || 3.5;
+      if (id !== 'nowhere-away' || restart) return;
+      if (sweeps && state.pushCue && state.pushCue !== last?.pushCue) {
+        const gesture = context.createBufferSource();
+        gesture.buffer = sweeps;
+        gesture.playbackRate.value = Math.max(.78, Math.min(1.25, 2.05 / state.sweepPeriod));
+        const template = (state.pushDirection < 0 ? 2 : 0) + (state.pushAccent ? 1 : 0);
+        gesture.connect(bus);
+        if (state.echoToFlip > .25) sweepEcho(gesture, now, state.echoToFlip, at !== undefined);
+        gesture.start(now, template * 3.6, 3.6);
+        gesture.onended = () => gesture.disconnect();
+      }
+      if (stage === 'flip' && last?.stage !== 'flip') {
+        const seconds = state.flipSeconds ?? state.stageDuration ?? 3.5;
+        const length = seconds + .18;
         const low = context.createOscillator();
         low.frequency.setValueAtTime(84, now);
         low.frequency.exponentialRampToValueAtTime(43, now + seconds * .91);
-        envelope(low, bus, now, seconds, .13, seconds * .37);
+        envelope(low, bus, now, length, .146, seconds * .34);
         const air = context.createBufferSource();
         air.buffer = noise;
         air.loop = true;
@@ -172,10 +222,10 @@
         filter.type = 'bandpass';
         filter.frequency.setValueAtTime(390, now);
         filter.frequency.exponentialRampToValueAtTime(1300, now + seconds * .74);
-        filter.frequency.exponentialRampToValueAtTime(290, now + seconds);
+        filter.frequency.exponentialRampToValueAtTime(290, now + length);
         filter.Q.value = .56;
         filter.connect(bus);
-        envelope(air, filter, now, seconds, .16, seconds * .64);
+        envelope(air, filter, now, length, .18, seconds * .59);
         air.onended = () => filter.disconnect();
       } else if (last?.stage === 'flip' && (stage === 'appear' || stage === 'drop' || stage === 'sweep')) {
         const landing = context.createOscillator();

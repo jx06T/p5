@@ -14,6 +14,7 @@
   const isGlobe = P5Hub.variant === 'globe';
 
   const DT = 1 / 60;
+  const SWEEP_AUDIO_POINT = .28;
   const CELL = 24;
   const NX = Math.ceil(LOOP / CELL);
   const NY = Math.ceil(L / CELL);
@@ -265,7 +266,7 @@
 
     const x = H + dir * reach * (H - C.ballRadius);
 
-    return { x, y, dir, active };
+    return { x, y, dir, active, stroke: k, strokeProgress: active ? q : 0 };
   }
 
   function cleanerRoute(t) {
@@ -328,8 +329,10 @@
     const cameraYaw = FRONT_YAW + orbit - C.turnoverFrontSlowdown / 100 * Math.sin(orbit);
     if (age < aimAt) {
       const disc = turnoverWorker(sweepLead + age, parity);
+      const nextPush = (disc.stroke + 1) * (C.sweepTime + C.returnTime) + SWEEP_AUDIO_POINT * C.sweepTime;
+      const echoToFlip = nextPush >= sweepLead + aimAt ? flipAt - age : 0;
       return { ...disc, u: face * L + disc.x, face, flip: pitch,
-        cameraYaw, stage: 'sweep' };
+        cameraYaw, echoToFlip, stage: 'sweep' };
     }
 
     if (age < flipAt) {
@@ -891,8 +894,24 @@
       '正面 ' + counts[0] + '｜背面 ' + counts[2] +
       '｜總數 ' + P.length + current + '｜' + elapsed.toFixed(1) + ' 秒'
     );
-    const cueSeconds = cleaner.stage === 'flip' ? C.flipSeconds : C.dropSeconds;
-    P5Hub.score(elapsed, 0, cleaner.stage, cueSeconds);
+    const { stage, stageDuration, ...cues } = scoreCues(cleaner);
+    P5Hub.score(elapsed, 0, stage, stageDuration, cues);
+  }
+
+  function scoreCues(disc) {
+    const stageDuration = disc.stage === 'flip' ? C.flipSeconds :
+      disc.stage === 'align' ? C.alignSeconds : C.dropSeconds;
+    return {
+      stage: disc.stage,
+      stageDuration,
+      flipSeconds: C.flipSeconds,
+      pushCue: disc.stage !== 'align' && disc.active && disc.strokeProgress >= SWEEP_AUDIO_POINT ?
+        disc.face + ':' + disc.stroke : null,
+      pushDirection: disc.dir,
+      pushAccent: disc.stroke % 3 === 0,
+      sweepPeriod: C.sweepTime + C.returnTime,
+      echoToFlip: disc.echoToFlip
+    };
   }
 
   function matteColor(base, amount) {
@@ -1157,6 +1176,8 @@
 
     P5Hub.mount({
       score: !isGlobe,
+      loop: Boolean(P5Hub.exhibitionDuration),
+      scoreAt: seconds => scoreCues(cleanerRoute(seconds)),
       canvas, settings: C, groups, reset,
       integers: ['count', 'lanes', 'collisionPasses'],
       validate: () => { C.maxSize = Math.max(C.minSize, C.maxSize); },
@@ -1208,10 +1229,11 @@
   // =====================================
 
   window.draw = () => {
+    const seconds = Math.min(P5Hub.frameMillis(), 50) / 1000;
 
     if (!paused) {
 
-      acc += Math.min(P5Hub.frameMillis(), 50) / 1000;
+      acc += seconds;
 
       while (acc >= DT) {
 
@@ -1222,6 +1244,9 @@
     }
 
     render();
+    if (P5Hub.exhibitionDuration) {
+      P5Hub.cycle(elapsed >= P5Hub.exhibitionDuration, seconds, C.bg);
+    }
   };
 
 })();

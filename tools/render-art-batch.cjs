@@ -113,17 +113,18 @@ async function renderBatch(size, fps, requested) {
     let frames = 0;
     let done = false;
     let buffer = [];
-    let stage;
+    let previousScore;
     for (; frames < duration * fps && !done; frames++) {
       const step = frames === 0 ? 0 : 1000 / fps;
       const state = frame.contentWindow.P5HubRenderFrame(step);
       done = state.done;
-      if (state.score && !done && (frames % 3 === 0 || state.score.stage !== stage)) {
-        if (id === 'nowhere-away' && state.score.stage !== stage &&
-            (state.score.stage === 'flip' || stage === 'flip')) {
+      if (state.score && !done && (frames % 3 === 0 || state.score.stage !== previousScore?.stage ||
+          state.score.pushCue !== previousScore?.pushCue)) {
+        if (id === 'nowhere-away' && state.score.stage !== previousScore?.stage &&
+            (state.score.stage === 'flip' || previousScore?.stage === 'flip')) {
           await post('/cue', state.score.stage + ' @ frame ' + frames);
         }
-        stage = state.score.stage;
+        previousScore = state.score;
         score.update({ ...state.score, at: frames / fps });
       }
       ctx.drawImage(source, (size - width) / 2, (size - height) / 2, width, height);
