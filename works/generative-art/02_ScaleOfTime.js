@@ -305,13 +305,19 @@
         // 4. 清除舊畫面
         // ---------------------------------
 
-        pc.fillStyle = cfg.bg;
-        pc.fillRect(0, 0, SIZE, SIZE);
+        drawCore(pc);
+        elapsed = 0;
+        painted = 0;
+        paused = false;
+    }
 
-        pc.fillStyle = palette[0];
-        pc.beginPath();
+    function drawCore(target) {
+        target.fillStyle = cfg.bg;
+        target.fillRect(0, 0, SIZE, SIZE);
 
-        pc.arc(
+        target.fillStyle = palette[0];
+        target.beginPath();
+        target.arc(
             SIZE / 2,
             SIZE / 2,
             3,
@@ -319,11 +325,7 @@
             TAU
         );
 
-        pc.fill();
-
-        elapsed = 0;
-        painted = 0;
-        paused = false;
+        target.fill();
     }
 
     // =====================================
@@ -543,6 +545,14 @@
         );
     }
 
+    function drawSnapshot(target) {
+        const age = currentAge();
+        const whole = Math.floor(age);
+        drawCore(target);
+        for (let ring = 1; ring <= whole; ring++) band(target, ring, 1);
+        if (whole < cfg.years) band(target, whole + 1, age - whole);
+    }
+
     const groups = {
         '節奏': [
             ['duration', '動畫時間（秒）', 3, 90, 1],
@@ -600,7 +610,7 @@
         pc = paper.getContext('2d');
 
         P5Hub.mount({
-            canvas, settings: cfg, groups, reset: rebuild, loop: true, score: true,
+            canvas, settings: cfg, groups, reset: rebuild, loop: true, score: true, drawSnapshot,
             integers: ['years', 'texture'],
             setPaused: value => { paused = value; },
             actions: [{ id: 'finish', label: '完成', run: finish }]

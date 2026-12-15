@@ -914,6 +914,16 @@
     };
   }
 
+  function drawSnapshot(target) {
+    const preview = ctx;
+    ctx = target;
+    try {
+      renderCube();
+    } finally {
+      ctx = preview;
+    }
+  }
+
   function matteColor(base, amount) {
     const target = amount < 0 ? [23, 37, 42] : [249, 244, 230];
     return `rgb(${base.map((channel, i) => Math.round(mix(channel, target[i], Math.abs(amount))))})`;
@@ -1176,7 +1186,7 @@
 
     P5Hub.mount({
       score: !isGlobe,
-      loop: Boolean(P5Hub.exhibitionDuration),
+      drawSnapshot: isGlobe ? undefined : drawSnapshot,
       scoreAt: seconds => scoreCues(cleanerRoute(seconds)),
       canvas, settings: C, groups, reset,
       integers: ['count', 'lanes', 'collisionPasses'],
@@ -1244,9 +1254,6 @@
     }
 
     render();
-    if (P5Hub.exhibitionDuration) {
-      P5Hub.cycle(elapsed >= P5Hub.exhibitionDuration, seconds, C.bg);
-    }
   };
 
 })();

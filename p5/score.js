@@ -168,6 +168,7 @@
     function referenceScore(state, last, restart) {
       const { time, stage, at } = state;
       const now = at ?? context.currentTime;
+      const loopBed = id === 'nowhere-away';
       const liveDrift = at === undefined && stage !== 'hold' && sample &&
         Math.abs(now - sampleOrigin - time) > .22;
       if (restart || liveDrift) {
@@ -176,17 +177,18 @@
           sample.stop(now + .14);
           sample = undefined;
         }
-        if (time < bed.duration) {
+        if (loopBed || time < bed.duration) {
           sample = context.createBufferSource();
           sampleGain = context.createGain();
           sampleGain.gain.setValueAtTime(time < .1 ? 1 : .0001, now);
           sample.buffer = bed;
+          sample.loop = loopBed;
           sample.connect(sampleGain);
           sampleGain.connect(bus);
           const node = sample;
           const gain = sampleGain;
           node.onended = () => { node.disconnect(); gain.disconnect(); };
-          sample.start(now, time);
+          sample.start(now, loopBed ? time % bed.duration : time);
           sampleOrigin = now - time;
           referenceLevel = undefined;
         }

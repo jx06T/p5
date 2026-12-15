@@ -528,7 +528,8 @@
   // 提取歷史海岸輪廓
   // =====================================
 
-  function contour(h, k) {
+  function contour(h, k, target = hc) {
+    const hc = target;
 
     const G = C.grid;
     const step = S / (G - 1);
@@ -715,7 +716,23 @@
 
     // 每一幀平滑更新海岸
     paintMask(h);
+    if (showTrace) {
+      exposed.clearRect(0, 0, S, S);
+      if (drownedPrint) exposed.drawImage(drownedPrint, 0, 0, S, S);
+      exposed.drawImage(history, 0, 0);
+      maskTraces(exposed);
+    }
+    paintScene(ctx, showTrace ? exposed.canvas : null, u);
+    P5Hub.report('水位 ' + Math.round(f * 100) + '% ｜ ' + elapsed.toFixed(1) + ' 秒', u);
+  }
 
+  function maskTraces(target) {
+    target.globalCompositeOperation = 'destination-out';
+    target.drawImage(shoreMask, 0, 0, S, S);
+    target.globalCompositeOperation = 'source-over';
+  }
+
+  function paintScene(ctx, traces, u) {
     // 海洋
     ctx.fillStyle = C.sea;
     ctx.fillRect(0, 0, S, S);
@@ -730,15 +747,7 @@
     }
 
     // 歷史痕跡
-    if (showTrace) {
-      exposed.clearRect(0, 0, S, S);
-      if (drownedPrint) exposed.drawImage(drownedPrint, 0, 0, S, S);
-      exposed.drawImage(history, 0, 0);
-      exposed.globalCompositeOperation = 'destination-out';
-      exposed.drawImage(shoreMask, 0, 0, S, S);
-      exposed.globalCompositeOperation = 'source-over';
-      ctx.drawImage(exposed.canvas, 0, 0);
-    }
+    if (traces) ctx.drawImage(traces, 0, 0, S, S);
 
     // 目前仍存在的陸地
     ctx.imageSmoothingEnabled = true;
@@ -752,8 +761,26 @@
       ctx.globalAlpha = 1;
     }
     if (paper) ctx.drawImage(paper, 0, 0);
+  }
 
-    P5Hub.report('水位 ' + Math.round(f * 100) + '% ｜ ' + elapsed.toFixed(1) + ' 秒', u);
+  function drawSnapshot(target, scale) {
+    const u = clamp(elapsed / C.duration, 0, 1);
+    if (!showTrace) {
+      paintScene(target, null, u);
+      return;
+    }
+    const size = Math.round(S * scale);
+    const traces = cv(size, size);
+    try {
+      const ink = traces.getContext('2d');
+      ink.scale(scale, scale);
+      if (drownedPrint) ink.drawImage(drownedPrint, 0, 0, S, S);
+      for (let line = 0; line <= recorded; line++) contour(traceLevels[line], line, ink);
+      maskTraces(ink);
+      paintScene(target, traces, u);
+    } finally {
+      traces.width = 0;
+    }
   }
 
   const groups = {
@@ -844,7 +871,7 @@
     exposed = cv(S, S).getContext('2d');
 
     P5Hub.mount({
-      canvas, settings: C, groups, reset, seek, loop: true, score: true,
+      canvas, settings: C, groups, reset, seek, loop: true, score: true, drawSnapshot,
       integers: ['grid', 'islands', 'largeIslands', 'traces', 'majorEvery'],
       setPaused: value => { paused = value; },
       actions: [

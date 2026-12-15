@@ -42,6 +42,9 @@
   let lastPushCue;
   let previewFrozen = false;
   let frameMillis, scoreState, loopEnded;
+  let renderedSeed, exhibitionFade;
+  let exhibitionAutoSeed = true;
+  let exhibitionSnapshotOpen = false;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -185,6 +188,12 @@
       return;
     }
     switch (data.command) {
+      case 'exhibition-auto-seed':
+        if (exhibition) {
+          exhibitionAutoSeed = Boolean(data.enabled);
+          loopElapsed = 0;
+        }
+        break;
       case 'score-listen':
         scoreListening = Boolean(data.enabled);
         break;
@@ -228,7 +237,37 @@
   window.P5Hub = {
     variant: work?.variant,
     exhibition,
-    exhibitionDuration: exhibition && P5HubVideoBatch.find(item => item.id === work?.id)?.duration,
+    exhibitionSnapshot() {
+      if (!exhibition || !canvas || renderedSeed === undefined) return null;
+      exhibitionSnapshotOpen = true;
+      return {
+        canvas, seed: renderedSeed,
+        release() {
+          exhibitionSnapshotOpen = false;
+        },
+        paint(ink, x, y, width, height) {
+          ink.save();
+          try {
+            ink.imageSmoothingQuality = 'high';
+            if (!sketch.drawSnapshot || renderedSeed !== seed) {
+              ink.drawImage(canvas, x, y, width, height);
+              return;
+            }
+            ink.translate(x, y);
+            const scale = width / canvas.width;
+            ink.scale(scale, scale);
+            sketch.drawSnapshot(ink, scale);
+            if (exhibitionFade) {
+              ink.globalAlpha = exhibitionFade.alpha;
+              ink.fillStyle = exhibitionFade.color;
+              ink.fillRect(0, 0, canvas.width, canvas.height);
+            }
+          } finally {
+            ink.restore();
+          }
+        }
+      };
+    },
     mount(options) {
       sketch = options;
       const groups = { ...sketch.groups };
@@ -256,7 +295,6 @@
       applyValues(saved.values);
       if (exhibition && sketch.loop) {
         sketch.settings.loopMode = 'new';
-        if (work.id === 'nowhere-away') sketch.settings.loopHold = 0;
       }
       sketch.reset(seed);
       canvas = sketch.canvas;
@@ -277,7 +315,7 @@
     frameMillis: () => frameMillis ?? window.deltaTime,
     cycle(complete, seconds, background) {
       const { loopMode, loopHold, loopFade } = sketch.settings;
-      if (loopMode === 'off') return;
+      if (loopMode === 'off' || exhibition && !exhibitionAutoSeed) return;
       if (!complete) {
         loopElapsed = 0;
         return;
@@ -294,6 +332,7 @@
         const context = canvas.getContext('2d');
         context.save();
         context.globalAlpha = fade * fade * (3 - 2 * fade);
+        if (exhibition) exhibitionFade = { color: background, alpha: context.globalAlpha };
         context.fillStyle = background;
         context.fillRect(0, 0, canvas.width, canvas.height);
         context.restore();
@@ -326,6 +365,10 @@
       notify('score', { time, progress, stage, stageDuration, seed, paused, ...cues });
     },
     report(text, progress) {
+      if (exhibition) {
+        renderedSeed = seed;
+        exhibitionFade = undefined;
+      }
       if (!embedded || performance.now() - lastReport < 100) return;
       lastReport = performance.now();
       notify('status', { text, progress });
@@ -443,6 +486,12 @@
       if (work.sound) await loadScript('libraries/p5.sound.min.js');
       for (const dependency of work.dependencies ?? []) await loadScript(dependency);
       await loadScript(work.file);
+      if (exhibition) {
+        const draw = window.draw;
+        window.draw = () => {
+          if (!exhibitionSnapshotOpen) draw();
+        };
+      }
       new window.p5();
       setTimeout(() => {
         if (!canvas) {

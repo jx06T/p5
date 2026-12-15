@@ -532,7 +532,7 @@
   // 貼紙動畫
   // =====================================
 
-  function stamp(g, p, f) {
+  function stamp(g, p, f, pixelScale = 1) {
 
     const e = 1 - (1 - f) ** 3;
     const z = mix(.72, 1, e);
@@ -552,8 +552,8 @@
 
     if (f < 1) {
       g.shadowColor = '#0009';
-      g.shadowBlur = 12;
-      g.shadowOffsetY = 5;
+      g.shadowBlur = 12 * pixelScale;
+      g.shadowOffsetY = 5 * pixelScale;
     }
 
     g.imageSmoothingEnabled = !p.art.flat;
@@ -569,6 +569,14 @@
     g.restore();
   }
 
+  let exhibitionStamps;
+
+  function settleStamp() {
+    const print = pending.shift();
+    stamp(pc, print, 1);
+    exhibitionStamps?.push(print);
+  }
+
   // =====================================
   // 初始化與重播
   // =====================================
@@ -582,6 +590,7 @@
 
     deck = [];
     pending = [];
+    exhibitionStamps = P5Hub.exhibition ? [] : undefined;
     locked = null;
     finalGrid = false;
     finalPrints = 0;
@@ -597,22 +606,32 @@
     pc.fillRect(0, 0, S, S);
   }
 
-  function render() {
-
-    ctx.drawImage(paper, 0, 0);
-
+  function drawPending(target, pixelScale = 1) {
     for (const p of pending) {
 
       stamp(
-        ctx,
+        target,
         p,
         clamp(
           (time - p.born) / C.motion,
           0,
           1
-        )
+        ),
+        pixelScale
       );
     }
+  }
+
+  function render() {
+    ctx.drawImage(paper, 0, 0);
+    drawPending(ctx);
+  }
+
+  function drawSnapshot(target, pixelScale) {
+    target.fillStyle = BACKGROUND;
+    target.fillRect(0, 0, S, S);
+    for (const print of exhibitionStamps) stamp(target, print, 1);
+    drawPending(target, pixelScale);
   }
 
   function finish() {
@@ -620,7 +639,7 @@
     time = Math.max(time, C.duration);
 
     while (pending.length) {
-      stamp(pc, pending.shift(), 1);
+      settleStamp();
     }
 
     next = time;
@@ -629,7 +648,7 @@
 
     for (let i = 0; i < slots.length; i++) {
       spawn(1);
-      stamp(pc, pending.shift(), 1);
+      settleStamp();
     }
 
     render();
@@ -692,7 +711,7 @@
     pc = paper.getContext('2d');
 
     P5Hub.mount({
-      canvas, settings: C, groups, reset, loop: true, score: true,
+      canvas, settings: C, groups, reset, loop: true, score: true, drawSnapshot,
       integers: ['grid', 'minRes', 'inkBands'],
       setPaused: value => { paused = value; },
       actions: [{ id: 'finish', label: '最終畫面', run: finish }]
@@ -731,18 +750,18 @@
         time - pending[0].born >= C.motion
       ) {
 
-        stamp(pc, pending.shift(), 1);
+        settleStamp();
       }
     }
 
     render();
     const complete = finalPrints >= slots.length && !pending.length;
     P5Hub.score(time, Math.min(1, time / C.duration), complete ? 'hold' : '');
-    P5Hub.cycle(complete, seconds, BACKGROUND);
 
     const families = new Set(slots.filter(Boolean).map(p => p.family)).size;
     P5Hub.report(
       `作品家族 ${families} ｜ ${time.toFixed(1)} 秒 ｜ ${locked ? '已鎖定圖像' : finalGrid ? '色盤已收斂' : '演化中'}`
     );
+    P5Hub.cycle(complete, seconds, BACKGROUND);
   };
 })();

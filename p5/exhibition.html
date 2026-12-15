@@ -22,12 +22,52 @@
 
   <main id="detail" class="detail" hidden>
     <header class="detail-toolbar">
-      <a id="back" class="glass control" href="exhibition.html"><span aria-hidden="true">←</span> 作品一覽</a>
-      <div class="glass playback" aria-label="播放控制">
-        <button id="pause" class="control" type="button" disabled>暫停</button>
-        <button id="sound" class="control" type="button" aria-pressed="false" disabled>開啟聲音</button>
-        <button id="statement-toggle" class="control" type="button" aria-controls="statement" aria-expanded="false" hidden>展開說明</button>
-        <button id="fullscreen" class="control" type="button" aria-pressed="false">全螢幕</button>
+      <a id="back" class="glass control" href="exhibition.html" title="作品一覽">
+        <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+        <span class="control-label"><span aria-hidden="true">←</span> 作品一覽</span>
+      </a>
+      <div class="glass playback" role="group" aria-label="播放控制">
+        <button id="pause" class="control" type="button" aria-pressed="false" title="暫停" disabled>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="icon-unpressed" d="M9 5v14m6-14v14"/>
+            <path class="icon-pressed" d="m8 5 12 7-12 7z"/>
+          </svg>
+          <span class="control-label">暫停</span>
+        </button>
+        <button id="sound" class="control" type="button" aria-pressed="false" title="開啟聲音" disabled>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4z"/>
+            <path class="icon-unpressed" d="m16 10 4 4m0-4-4 4"/>
+            <path class="icon-pressed" d="M15 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>
+          </svg>
+          <span class="control-label">開啟聲音</span>
+        </button>
+        <button id="reseed" class="control" type="button" title="換一組隨機種子並重播（R）" disabled>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="3"/>
+            <path d="M8.5 8.5h.01M12 12h.01m3.49 3.5h.01" stroke-width="2.7"/>
+          </svg>
+          <span class="control-label">換種子</span>
+        </button>
+        <button id="auto-seed" class="control" type="button" aria-pressed="true" title="循環結束後自動切換" hidden>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4M3 10V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14 0v2a2 2 0 0 1-2 2H3"/></svg>
+          <span class="control-label">自動切換</span>
+        </button>
+        <button id="capture" class="control" type="button" aria-haspopup="dialog" title="截圖分享" disabled>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 18v-9a2 2 0 0 0-2-2h-3l-2-3h-4L8 7H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2Z"/><circle cx="12" cy="13" r="3"/></svg>
+          <span class="control-label">截圖分享</span>
+        </button>
+        <button id="statement-toggle" class="control" type="button" aria-controls="statement" aria-expanded="false" title="展開說明" hidden>
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+          <span class="control-label">展開說明</span>
+        </button>
+        <button id="fullscreen" class="control" type="button" aria-pressed="false" title="全螢幕">
+          <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="icon-unpressed" d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/>
+            <path class="icon-pressed" d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/>
+          </svg>
+          <span class="control-label">全螢幕</span>
+        </button>
       </div>
     </header>
     <div class="detail-grid">
@@ -50,6 +90,18 @@
         <p id="sound-status" class="sound-status" role="status" hidden></p>
       </article>
     </div>
+    <dialog id="share-dialog" class="glass" aria-labelledby="share-title">
+      <h2 id="share-title">截圖分享</h2>
+      <canvas id="share-image" role="img" aria-label="附有作品名稱與種子的作品截圖" hidden></canvas>
+      <p id="share-status" role="status">正在準備圖片…</p>
+      <form method="dialog" class="share-controls">
+        <a id="share-download" class="glass control" hidden>下載 4K PNG</a>
+        <button id="share-create-8k" class="glass control" type="button" hidden>產生 8K PNG</button>
+        <a id="share-download-8k" class="glass control" hidden>下載 8K PNG</a>
+        <button id="share-native" class="glass control" type="button" hidden>分享圖片</button>
+        <button class="glass control" type="submit" autofocus>關閉</button>
+      </form>
+    </dialog>
   </main>
 </body>
 </html>
