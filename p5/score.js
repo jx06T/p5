@@ -165,6 +165,85 @@
       if (!offline) setTimeout(() => tail.disconnect(), (seconds + tailAfterFlip + .12) * 1000);
     }
 
+    // A short, stereo resonator for the materials in the picture. Use the same
+    // audio clock as the recorded stems for both playback and offline exports.
+    function resonance(now, midi, duration, level, pan, attack, overtones) {
+      const stereo = context.createStereoPanner();
+      stereo.pan.value = pan;
+      stereo.connect(bus);
+      const hz = 440 * 2 ** ((midi - 69) / 12);
+      for (const [ratio, weight, decay] of overtones) {
+        const source = context.createOscillator();
+        source.frequency.value = hz * ratio;
+        const gain = context.createGain();
+        const peak = level * weight;
+        const end = now + duration * decay;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(peak, now + attack);
+        gain.gain.exponentialRampToValueAtTime(.00001, end);
+        source.connect(gain);
+        gain.connect(stereo);
+        source.start(now);
+        source.stop(end + .02);
+        if (ratio === 1) source.onended = () => stereo.disconnect();
+      }
+    }
+
+    function brush(now, frequency, length, level, pan) {
+      const source = context.createBufferSource();
+      source.buffer = noise;
+      const filter = context.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = frequency;
+      filter.Q.value = .8;
+      const stereo = context.createStereoPanner();
+      stereo.pan.value = pan;
+      filter.connect(stereo);
+      stereo.connect(bus);
+      envelope(source, filter, now, length, level, .009);
+      source.onended = () => { filter.disconnect(); stereo.disconnect(); };
+    }
+
+    function playDetails(state, last, now) {
+      const { liveScore: level, event, progress, pan = 0 } = state;
+      const struck = event && event !== last.event;
+      const glass = [[1, 1, 1], [2.003, .26, .8], [3.01, .1, .62]];
+      const wood = [[1, 1, 1], [1.994, .38, .56], [3.92, .14, .36]];
+      if (id === 'shape-of-popularity' && struck) {
+        const spread = 1 - progress;
+        const pitch = [62, 69, 74, 65, 72][(event + state.seed) % 5];
+        brush(now, 960 + spread * 1750, .095, level * (.075 + .11 * spread), pan * spread);
+        if (state.final) {
+          resonance(now, 38, 1.45, .115 * level, 0, state.early ? .004 : .016, wood);
+          brush(now, 650, .23, .19 * level, 0);
+        } else if (event % 3 === 1 && spread > .15) {
+          resonance(now, pitch, .75, .043 * level * spread, pan * spread, .009, wood);
+        }
+      } else if (id === 'scale-of-time') {
+        if (struck) {
+          resonance(now, [50, 45, 41][event - 1], 2.25, .086 * level, pan, .12, wood);
+        }
+        if (state.stage === 'hold' && last.stage !== 'hold') {
+          resonance(now, 50, 2.4, .067 * level, -.16, .18, glass);
+          resonance(now + .07, 69, 2, .024 * level, .23, .14, glass);
+        }
+      } else if (id === 'one-centimeter' && struck) {
+        const note = [81, 76, 72, 69, 62, 57][event - 1];
+        const side = event % 2 ? -.42 : .42;
+        resonance(now, note, 3.2, .047 * level, side, .22, glass);
+        resonance(now + .23, note - 12, 2.9, .026 * level, -side, .38, glass);
+      } else if (id === 'nowhere-away' && state.time > last.time) {
+        const load = Math.max(state.pushLoad, state.falling);
+        const tick = Math.floor(state.time * 9);
+        if (load > .09 && tick !== Math.floor(last.time * 9)) {
+          const fraction = (Math.imul(tick ^ state.seed, 2654435761) >>> 0) / 4294967296;
+          const position = state.falling > state.pushLoad ? fraction - .5 : pan;
+          brush(now, 900 + 1650 * fraction, .16, .128 * level * load, position);
+          if (fraction < .45) resonance(now, fraction < .2 ? 74 : 81, .39, .026 * level * load, position, .006, glass);
+        }
+      }
+    }
+
     function referenceScore(state, last, restart) {
       const { time, stage, at } = state;
       const now = at ?? context.currentTime;
@@ -199,16 +278,25 @@
         sampleGain.gain.setTargetAtTime(level, now, .09);
         referenceLevel = level;
       }
+      if (state.liveScore && !restart) playDetails(state, last, now);
       if (id !== 'nowhere-away' || restart) return;
       if (sweeps && state.pushCue && state.pushCue !== last?.pushCue) {
         const gesture = context.createBufferSource();
         gesture.buffer = sweeps;
         gesture.playbackRate.value = Math.max(.78, Math.min(1.25, 2.05 / state.sweepPeriod));
         const template = (state.pushDirection < 0 ? 2 : 0) + (state.pushAccent ? 1 : 0);
-        gesture.connect(bus);
+        if (state.liveScore) {
+          const contact = context.createGain();
+          contact.gain.value = 1 + state.liveScore * (state.pushLoad * .64 - .43);
+          gesture.connect(contact);
+          contact.connect(bus);
+          gesture.onended = () => { gesture.disconnect(); contact.disconnect(); };
+        } else {
+          gesture.connect(bus);
+          gesture.onended = () => gesture.disconnect();
+        }
         if (state.echoToFlip > .25) sweepEcho(gesture, now, state.echoToFlip, at !== undefined);
         gesture.start(now, template * 3.6, 3.6);
-        gesture.onended = () => gesture.disconnect();
       }
       if (stage === 'flip' && last?.stage !== 'flip') {
         const seconds = state.flipSeconds ?? state.stageDuration ?? 3.5;

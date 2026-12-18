@@ -40,10 +40,11 @@
   let lastScore = -Infinity;
   let lastScoreStage;
   let lastPushCue;
+  let lastScoreEvent;
   let previewFrozen = false;
   let frameMillis, scoreState, loopEnded;
-  let renderedSeed, exhibitionFade;
-  let exhibitionAutoSeed = true;
+  let renderedSeed, exhibitionFade, exhibitionTime;
+  let exhibitionAutoSeed = true, touring = false;
   let exhibitionSnapshotOpen = false;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -191,6 +192,7 @@
       case 'exhibition-auto-seed':
         if (exhibition) {
           exhibitionAutoSeed = Boolean(data.enabled);
+          touring = Boolean(data.touring);
           loopElapsed = 0;
         }
         break;
@@ -237,6 +239,10 @@
   window.P5Hub = {
     variant: work?.variant,
     exhibition,
+    explore(action, value) {
+      if (!exhibition || exporting || exhibitionSnapshotOpen) return;
+      return sketch?.explore?.(action, value);
+    },
     exhibitionSnapshot() {
       if (!exhibition || !canvas || renderedSeed === undefined) return null;
       exhibitionSnapshotOpen = true;
@@ -249,7 +255,7 @@
           ink.save();
           try {
             ink.imageSmoothingQuality = 'high';
-            if (!sketch.drawSnapshot || renderedSeed !== seed) {
+            if (sketch.customView?.() || !sketch.drawSnapshot || renderedSeed !== seed) {
               ink.drawImage(canvas, x, y, width, height);
               return;
             }
@@ -277,7 +283,8 @@
       }
       if (sketch.score) {
         sketch.settings.soundtrack = false;
-        groups['配樂'] = [['soundtrack', '包含作品配樂']];
+        sketch.settings.liveScore = 0;
+        groups['配樂'] = [['soundtrack', '包含作品配樂'], ['liveScore', '畫面連動聲部', 0, 1, .05]];
       }
       defaults = { ...sketch.settings };
       fields = Object.entries(groups).flatMap(([group, specs]) =>
@@ -339,6 +346,11 @@
       }
       if (loopElapsed < loopHold + loopFade + .25) return;
       loopElapsed = 0;
+      if (touring) {
+        notify('tour-end');
+        exhibitionAutoSeed = false;
+        return;
+      }
       if (loopMode === 'new') seed = seedOverride = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       sketch.reset(seed);
       if (loopMode === 'new' && !exporting) {
@@ -351,18 +363,22 @@
       saveSettings();
     },
     score(time, progress, stage, stageDuration, cues = {}) {
+      if (exhibition) exhibitionTime = time;
       const { pushCue } = cues;
+      const liveScore = sketch.settings.liveScore;
       if (steppedExport) {
-        scoreState = { time, progress, stage, stageDuration, seed, paused, ...cues };
+        scoreState = { time, progress, stage, stageDuration, seed, paused, liveScore, ...cues };
         return;
       }
       if (!scoreListening || !sketch.settings.soundtrack) return;
       const now = performance.now();
-      if (stage === lastScoreStage && pushCue === lastPushCue && now - lastScore < 45) return;
+      if (stage === lastScoreStage && pushCue === lastPushCue &&
+          (!liveScore || lastScoreEvent === cues.event) && now - lastScore < 45) return;
+      lastScoreEvent = cues.event;
       lastScoreStage = stage;
       lastPushCue = pushCue;
       lastScore = now;
-      notify('score', { time, progress, stage, stageDuration, seed, paused, ...cues });
+      notify('score', { time, progress, stage, stageDuration, seed, paused, liveScore, ...cues });
     },
     report(text, progress) {
       if (exhibition) {
@@ -371,7 +387,7 @@
       }
       if (!embedded || performance.now() - lastReport < 100) return;
       lastReport = performance.now();
-      notify('status', { text, progress });
+      notify('status', { text, progress, time: exhibitionTime });
     }
   };
 
@@ -486,6 +502,16 @@
       if (work.sound) await loadScript('libraries/p5.sound.min.js');
       for (const dependency of work.dependencies ?? []) await loadScript(dependency);
       await loadScript(work.file);
+      if (exhibition && embedded && !exporting) {
+        let lastMove = 0;
+        const wake = () => {
+          if (performance.now() - lastMove < 160) return;
+          lastMove = performance.now();
+          notify('activity');
+        };
+        window.addEventListener('pointermove', wake);
+        window.addEventListener('pointerdown', wake);
+      }
       if (exhibition) {
         const draw = window.draw;
         window.draw = () => {

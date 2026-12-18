@@ -51,6 +51,8 @@
   };
   const galleryLoop = { loopMode:'new', loopHold:2.5 };
   const matteCube = { ...turnoverAppear, studioFinish:true, studioLight:.86, studioShadow:.55, studioEdge:.9, person:'#142f37' };
+  const ceramicCube = { ...matteCube, markerSize:12, shardRelief:.77, discRelief:.9, releaseSpread:.9, studioLight:.95,
+    studioEdge:.65, studioShadow:.68, face:'#acc6bf', bg:'#11292e', person:'#2c555b', soundtrack:true, liveScore:.85 };
 
   window.P5ArtStyles = {
     'shape-of-popularity': [
@@ -81,7 +83,17 @@
       style('01N', '精選版畫', '用波紋、輪花和葉影作主圖，減少干擾主圖的底紋與疊印。', 40208,
         { ...warmPrint, motifStyle:'curated', paperFinish:.35, minRes:66, detailDelay:.54 }),
       style('01O', '散貼循環', '粗糙的赭色印張疊滿一輪後，淡回深色底板，再用新種子開始。', 40208,
-        { ...warmPrint, lateDisorder:.72, loopMode:'new', soundtrack:true })
+        { ...warmPrint, lateDisorder:.72, loopMode:'new', soundtrack:true }),
+      style('01P', '最後一張原作', '雙色版畫沿著母版擴散，亮色逐漸讓位給赭墨。最後一張覆上最初的原作，紙聲也收回正中。', 40208,
+        { ...warmPrint, motifStyle:'intaglio', lateDisorder:.68, localSpread:.88, lastPrint:true,
+          pressure:3.3, lateNovelty:.15, colorCurve:1.2, detailCollapse:.92, toneCollapse:.91,
+          printVariation:.42, paperFinish:.7, overlap:.24, rotation:21, motion:.36, loopMode:'new',
+          loopHold:1.65, soundtrack:true, liveScore:.75 }),
+      style('01Q', '多樣版冊', '幾何套印、葉脈、網紋與線刻併存，留住更大塊原作，最後一張稍晚才蓋上。', 40208,
+        { ...warmPrint, motifStyle:'folio', lateDisorder:.68, localSpread:.78, lastPrint:true,
+          pressure:3.3, novelty:.99, lateNovelty:.24, colorCurve:1.2, detailCollapse:.92, toneCollapse:.91,
+          printVariation:.42, paperFinish:.7, overlap:.24, rotation:21, motion:.36, loopMode:'new',
+          survivorWindow:.36, finalDelay:1.12, finalSoundLead:.23, loopHold:1.65, soundtrack:true, liveScore:.75 })
     ],
     'scale-of-time': [
       style('02A', '原作・時間切片', '由疏至密的七色色帶與細纖維，保留原始節奏。', 2207),
@@ -109,7 +121,15 @@
         { ...fineRings, ...bands('#221e32','#ffe6c6','#cca8ac','#9480ae','#725e96','#c29ab2','#8c81a5','#e5c5bb'),
           textureStyle:'silk', grainFlow:1, textureStrength:1.7, ringHierarchy:.6, bandOpacity:.42, duration:13 }),
       style('02M', '炭火金輪循環', '炭火金輪長成後停留兩秒半，再淡回深炭底色並開始下一輪。', 2748773507,
-        { ...emberRings, ...galleryLoop, soundtrack:true })
+        { ...emberRings, ...galleryLoop, soundtrack:true }),
+      style('02N', '樹心的記憶', '細密木射線穿過金色年輪，三次局部受阻留在木理裡。生長前緣隨時間加快，最後一圈留下泛音。', 2748773507,
+        { ...emberRings, ...galleryLoop, speedRatio:15, scarDepth:.85, rayStrength:.42, livingEdge:.8,
+          texture:275, radius:439, coreDefinition:.88, bandOpacity:.58, grainFlow:.72,
+          soundtrack:true, liveScore:.8 }),
+      style('02O', '年歲的切面', '金色早材和焦褐晚材分層，受阻的年輪在外緣留下凹陷與深淺痕跡。', 2748773507,
+        { ...emberRings, ...galleryLoop, speedRatio:15, scarDepth:.96, rayStrength:.48, livingEdge:.8,
+          texture:275, radius:439, coreDefinition:.8, bandOpacity:.67, grainFlow:.72, lineWeight:1.25,
+          annualContrast:.88, scarMemory:.85, soundtrack:true, liveScore:.8 })
     ],
     'one-centimeter': [
       style('03A', '原作・海平版畫', '保留藍灰與淡綠，加入兩座大島與細薄的淹沒痕跡。', 1209,
@@ -153,7 +173,18 @@
       style('03S', '粉砂白岸', '從細線開始記錄潮位，暖白海面維持底色，淡淡的主線每隔四道出現。', 1335841377,
         { ...slateCoast, sea:siltCoast.sea, land:siltCoast.land, landAccent:siltCoast.landAccent,
           trace:siltCoast.trace, major:siltCoast.major, thinOuterContour:true,
-          traces:28, majorEvery:4, majorStrength:1.35, ...galleryLoop, loopHold:2.1, soundtrack:true })
+          traces:28, majorEvery:4, majorStrength:1.35, ...galleryLoop, loopHold:2.1, soundtrack:true }),
+      style('03T', '陸橋以下', '兩座大島的低地先沉入暖白海面，粉砂細線留住逐次退縮的岸。陸地愈少，遠處的泛音愈低。', 1926890838,
+        { ...slateCoast, ...galleryLoop, sea:siltCoast.sea, land:'#a84e3b', landAccent:'#df995e',
+          trace:'#bc7b61', major:'#804838', channels:.95, coastline:.76, roughness:1.05, largeScale:2.1,
+          coastSampling:1.5, paperGrain:.35, landVariation:.54, traces:30, majorEvery:4, majorStrength:1.4,
+          thinOuterContour:true, lineWidth:.6, opacity:.46, outerFade:.47, loopHold:2.1, soundtrack:true, liveScore:.8 }),
+      style('03U', '退潮的留白', '保留雙峰與陸橋，減少細碎島群及海岸顆粒，讓弧形輪廓更抽象。', 1926890838,
+        { ...slateCoast, ...galleryLoop, sea:siltCoast.sea, land:'#a84e3b', landAccent:'#df995e',
+          trace:'#bc7b61', major:'#804838', channels:.95, coastline:.38, coastDetail:.25, roughness:.85,
+          islands:18, largeScale:2.1, coastSampling:1.5, paperGrain:.2, landVariation:.44,
+          traces:30, majorEvery:4, majorStrength:1.4, thinOuterContour:true, lineWidth:.6, opacity:.46,
+          outerFade:.47, loopHold:2.1, soundtrack:true, liveScore:.8 })
     ],
     'nowhere-away': [
       style('04A', '原作・清理立方', '素色立方體上的幾何碎片，清理固定從正面開始。', 123),
@@ -195,7 +226,20 @@
           studioLight:.6, studioShadow:.65, studioEdge:.55 }),
       style('04V', '夜礦珠砂', '墨藍立方體上的銀灰與蜜金珠粒，在清掃面聚散，翻面後如一串散珠落下。', 2384,
         { ...matteCube, bg:'#101b26', face:'#45566a', person:'#f4d599', shardShape:'beads', shardPalette:'moonstone',
-          studioLight:1, studioShadow:.65, studioEdge:.65 })
+          studioLight:1, studioShadow:.65, studioEdge:.65 }),
+      style('04W', '再次相遇', '追著朱紅、琥珀與群青三枚礦片越過稜線。翻面時碎片先後滑落，掃過空地和堆積處的聲音也隨之改變。', 2384,
+        { ...matteCube, markerSize:12, shardRelief:.77, releaseSpread:.9, studioLight:.95,
+          studioEdge:.65, studioShadow:.68, face:'#acc6bf', bg:'#11292e', soundtrack:true, liveScore:.85 }),
+      style('04X', '再次相遇・陶質圓盤', '深青圓盤具有薄厚度、倒角與霧面側光，和礦物碎片一起沿表面清掃。', 2384,
+        ceramicCube),
+      style('04Y', '深青薄片', '深青色的平整薄片，窄邊和接觸陰影提供細微厚度。', 2384,
+        { ...ceramicCube, discStyle:'slab', discRelief:.4, person:'#23464e' }),
+      style('04Z', '暖白陶片', '暖米白的平面與細邊，讓清理圓盤看起來像小型陶片。', 2384,
+        { ...ceramicCube, discStyle:'porcelain', discRelief:.52, person:'#d4c6a5' }),
+      style('04AA', '中空環片', '薄環中央可以看見立方體，邊緣有克制的光線和深淺。', 2384,
+        { ...ceramicCube, discStyle:'ring', discRelief:.6, person:'#34515b' }),
+      style('04AB', '八角礦片', '低矮的八角圓盤，平整切面呼應礦物碎屑的幾何造型。', 2384,
+        { ...ceramicCube, discStyle:'facet', discRelief:.7, person:'#53656e' })
     ],
     'nowhere-away-globe': [
       style('04H', '人造海岸', '太空中旋轉的虛構地球，沿用原作碎片轉移。', 123),

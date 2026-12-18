@@ -82,7 +82,8 @@ async function renderBatch(size, fps, requested) {
     return new Blob([raw], { type: 'audio/wav' });
   }
   const clips = requested.length ?
-    P5HubVideoBatch.filter(clip => requested.includes(clip.preset)) : P5HubVideoBatch;
+    [...new Map([...P5HubVideoBatch, ...P5HubPreviousExhibitionBatch, ...P5HubRevisedExhibitionBatch,
+      ...P5HubExhibitionBatch].map(clip => [clip.preset, clip])).values()].filter(clip => requested.includes(clip.preset)) : P5HubVideoBatch;
   if (new Set(requested).size && clips.length !== new Set(requested).size) {
     throw Error('Unknown preset in the requested batch');
   }
@@ -119,7 +120,7 @@ async function renderBatch(size, fps, requested) {
       const state = frame.contentWindow.P5HubRenderFrame(step);
       done = state.done;
       if (state.score && !done && (frames % 3 === 0 || state.score.stage !== previousScore?.stage ||
-          state.score.pushCue !== previousScore?.pushCue)) {
+          state.score.pushCue !== previousScore?.pushCue || state.score.event !== previousScore?.event)) {
         if (id === 'nowhere-away' && state.score.stage !== previousScore?.stage &&
             (state.score.stage === 'flip' || previousScore?.stage === 'flip')) {
           await post('/cue', state.score.stage + ' @ frame ' + frames);

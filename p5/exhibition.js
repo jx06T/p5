@@ -36,6 +36,9 @@
     }
   ];
 
+  for (const work of works) {
+    work.preset = P5HubExhibitionBatch.find(clip => clip.id === work.id).preset;
+  }
   const element = id => document.getElementById(id);
   const viewer = element('viewer');
   const detail = element('detail');
@@ -58,8 +61,25 @@
   const origin = location.protocol === 'file:' ? 'null' : location.origin;
   const target = origin === 'null' ? '*' : origin;
   const galleryTitle = document.title;
-  let active, currentSeed, channel, ready, paused, audioContext, soundRequest, score;
-  let wantsSound = true;
+  const base = document.querySelector('base');
+  base.href = document.baseURI;
+  const root = new URL('../', base.href);
+  const slugs = ['popular-shape','scale-of-time','one-more-centimeter','nowhere-away'];
+  const lab = ExhibitionLab(element('lab'), viewer, command);
+  const savedKey = 'exhibition:saved:v1';
+  const get = key => { try { return localStorage.getItem(key); } catch { return null; } };
+  const put = (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } };
+  let favorites = [];
+  try {
+    favorites = JSON.parse(get(savedKey) || '[]').filter(item =>
+      works.some(w => w.id === item?.id) && P5HubParseSeed(item.seed) !== undefined &&
+      typeof item.image === 'string' && item.image.startsWith('data:image/'));
+  } catch {}
+  let touring = false, exploring = false, idle, transition, outputGain;
+  const volume = element('volume');
+  volume.value = get('exhibition:volume') ?? 68;
+  let active, currentPreset, currentSeed, channel, ready, paused, audioContext, soundRequest, score;
+  let wantsSound = get('exhibition:sound') !== 'off';
   let autoSeed = true;
   let fullscreen = false;
   let nativeFullscreen = false;
@@ -67,20 +87,27 @@
   let shareSnapshot, screenshotFile;
   let encodingScreenshot = false;
 
-  function artworkUrl(work) {
-    return work ? '?work=' + encodeURIComponent(work.id) : 'exhibition.html';
+  function artworkUrl(work, seed, preset) {
+    if (!work) return root.href;
+    const url = new URL('work/' + slugs[works.indexOf(work)] + '/', root);
+    url.searchParams.set('preset', preset ?? work.preset);
+    if (seed !== undefined) url.searchParams.set('seed', seed);
+    return url.href;
   }
 
-  function artworkImage(work) {
-    return 'exhibition-images/' + work.image;
+  function artworkImage(work, preset = work.preset) {
+    return 'exhibition-images/' + preset + '.webp';
   }
 
   function recordSeed(value) {
     const seed = P5HubParseSeed(value);
     if (!active || seed === undefined) return;
     currentSeed = seed;
+    element('seed').textContent = currentPreset + '　SEED ' + seed;
+    reflectHeart();
     const url = new URL(location.href);
-    if (url.searchParams.get('seed') === String(seed)) return;
+    if (url.searchParams.get('seed') === String(seed) && url.searchParams.get('preset') === currentPreset) return;
+    url.searchParams.set('preset', currentPreset);
     url.searchParams.set('seed', seed);
     history.replaceState(history.state, '', url);
   }
@@ -111,8 +138,13 @@
 
   function stopScore() {
     soundRequest = undefined;
-    score?.close();
-    score = undefined;
+    const old = score;
+    if (old) {
+      outputGain.gain.setTargetAtTime(0, audioContext.currentTime, .095);
+      const gain = outputGain;
+      setTimeout(() => { old.close(); gain.disconnect(); }, 540);
+    }
+    score = outputGain = undefined;
     command('score-listen', { enabled: false });
     reflectSound();
   }
@@ -125,7 +157,11 @@
     request.then(reference => {
       if (request !== soundRequest) return;
       soundRequest = undefined;
-      score = P5HubScore.create(audioContext, audioContext.destination, active.id, .68, reference);
+      outputGain = audioContext.createGain();
+      outputGain.connect(audioContext.destination);
+      outputGain.gain.value = 0;
+      outputGain.gain.setTargetAtTime(volume.value / 100, audioContext.currentTime, .12);
+      score = P5HubScore.create(audioContext, outputGain, active.id, 1, reference);
       command('score-listen', { enabled: Boolean(score) });
       reflectSound();
     }).catch(() => {
@@ -139,6 +175,7 @@
 
   async function enableSound() {
     wantsSound = true;
+    put('exhibition:sound','on');
     soundStatus.hidden = true;
     const requestedWork = active;
     try {
@@ -154,6 +191,7 @@
 
   function showStatement(open) {
     statementOpen = fullscreen && open;
+    wake();
     statement.hidden = fullscreen && !statementOpen;
     statementButton.setAttribute('aria-expanded', statementOpen);
     labelControl(statementButton, statementOpen ? '收起說明' : '展開說明');
@@ -162,6 +200,7 @@
 
   function setFullscreen(value) {
     fullscreen = value;
+    wake();
     detail.classList.toggle('is-fullscreen', value);
     fullscreenButton.setAttribute('aria-pressed', value);
     labelControl(fullscreenButton, value ? '退出全螢幕' : '全螢幕');
@@ -197,10 +236,12 @@
 
   function paintShare(output, work, snapshot, width, preview = false) {
     const scale = width / 3840;
-    const margin = 120, top = 360, artworkWidth = 3600;
+    const plain = element('format').value === 'plain';
+    const social = element('format').value === 'social';
+    const margin = plain ? 0 : 120, top = plain ? 0 : social ? 600 : 360, artworkWidth = 3840 - 2 * margin;
     const artworkHeight = Math.round(snapshot.canvas.height / snapshot.canvas.width * artworkWidth);
     output.width = width;
-    output.height = Math.round((top + artworkHeight + margin) * scale);
+    output.height = social ? width * 1.25 : Math.round((top + artworkHeight + margin) * scale);
     const ink = output.getContext('2d', { alpha: false });
     ink.scale(scale, scale);
     ink.fillStyle = '#171819';
@@ -215,6 +256,12 @@
     ink.textAlign = 'right';
     ink.font = '72px ui-monospace, monospace';
     ink.fillText('Seed ' + snapshot.seed, output.width / scale - margin, 274);
+    if (social) {
+      ink.textAlign = 'left';
+      ink.fillText('消失的尺度　/　' + currentPreset, margin, 4480);
+      ink.font = '56px ui-monospace, monospace';
+      ink.fillText(artworkUrl(work, snapshot.seed, currentPreset), margin, 4620, 3600);
+    }
     ink.imageSmoothingQuality = 'high';
     if (preview) {
       ink.drawImage(snapshot.canvas, margin, top, artworkWidth, artworkHeight);
@@ -230,6 +277,7 @@
     const work = active;
     const large = width === 7680;
     const link = large ? shareDownload8K : shareDownload;
+    element('format').disabled = true;
     encodingScreenshot = captureButton.disabled = shareCreate8K.disabled = true;
     shareStatus.textContent = large ? '正在產生 8K PNG…' : '正在產生 4K PNG…';
     const output = document.createElement('canvas');
@@ -257,17 +305,23 @@
       }
     } finally {
       output.width = 0;
+      element('format').disabled = false;
       encodingScreenshot = shareCreate8K.disabled = false;
-      captureButton.disabled = !ready;
+      captureButton.disabled = !ready || !!transition;
     }
+  }
+
+  function allow8K() {
+    return !matchMedia('(max-width: 700px), (pointer: coarse)').matches && (navigator.deviceMemory ?? 8) >= 4;
   }
 
   function capture() {
     if (!ready || !active || encodingScreenshot || shareDialog.open) return;
     clearScreenshot();
     shareSnapshot = viewer.contentWindow.P5Hub.exhibitionSnapshot();
-    const canUse8K = !matchMedia('(max-width: 700px), (pointer: coarse)').matches &&
-      (navigator.deviceMemory ?? 8) >= 4;
+    const canUse8K = allow8K();
+    element('format').value = 'card';
+    element('copy').textContent = '複製作品連結';
     shareDialog.showModal();
     try {
       if (!shareSnapshot) throw new Error('Artwork has not rendered');
@@ -283,20 +337,34 @@
     }
   }
 
-  function show(work, focus = false, requestedSeed) {
+  function show(work, focus = false, requestedSeed, requestedPreset) {
     const final = work && P5HubVideoBatch.find(item => item.id === work.id);
     const seed = P5HubParseSeed(requestedSeed) ?? final?.seed;
-    if (work && work === active && seed === currentSeed) {
+    const versions = [P5HubExhibitionBatch, P5HubRevisedExhibitionBatch, P5HubPreviousExhibitionBatch, P5HubVideoBatch];
+    const preset = work && (versions.map(batch => batch.find(c => c.id === work.id).preset)
+      .find(id => id === requestedPreset) ?? work.preset);
+    if (work && work === active && seed === currentSeed && preset === currentPreset) {
       recordSeed(seed);
       return;
     }
     const previous = active;
+    clearTimeout(transition);
+    transition = undefined;
+    element('interlude').hidden = true;
+    if (exploring) setExplore(false);
+    if (!work) touring = false;
+    element('explore').disabled = element('heart').disabled = true;
+    document.querySelectorAll('.statement details').forEach(d => d.open = false);
+    document.querySelectorAll('.card video').forEach(v => { v.pause(); v.hidden = true; });
     if (shareDialog.open) shareDialog.close();
+    wake();
     clearScreenshot();
-    if (fullscreen) exitFullscreen();
+    if (fullscreen && !work) exitFullscreen();
+    else if (fullscreen) showStatement(false);
     stopScore();
     ready = false;
     active = work;
+    currentPreset = preset;
     currentSeed = work ? seed : undefined;
     element('gallery').hidden = Boolean(work);
     detail.hidden = !work;
@@ -305,7 +373,7 @@
     pauseButton.disabled = soundButton.disabled = reseedButton.disabled = captureButton.disabled = true;
     autoSeedButton.hidden = true;
     if (!work) {
-      viewer.removeAttribute('src');
+      viewer.contentWindow.location.replace('about:blank');
       document.title = galleryTitle;
       document.body.style.removeProperty('--art-background');
       if (focus && previous) document.getElementById('card-' + previous.id).focus();
@@ -314,9 +382,19 @@
 
     channel = String(performance.now());
     const query = new URLSearchParams({
-      id: work.id, preset: final.preset, seed, channel, exhibition: '1'
+      id: work.id, preset, seed, channel, exhibition: '1'
     });
-    const image = artworkImage(work);
+    const image = preset === final.preset ? 'exhibition-images/' + work.image : artworkImage(work, preset);
+    const i = works.indexOf(work);
+    element('number').textContent = '0' + (i + 1) + '　/　04';
+    element('seed').textContent = preset + '　SEED ' + seed;
+    for (const [id, offset] of [['prev',3],['next',1]]) {
+      const other = works[(i + offset) % 4];
+      element(id).href = artworkUrl(other);
+      element(id).onclick = e => follow(e, other);
+    }
+    reflectTour();
+    statement.scrollTop = 0;
     document.title = work.chinese + ' · ' + galleryTitle;
     document.body.style.setProperty('--art-background', 'url("' + image + '")');
     element('work-english').textContent = work.english;
@@ -324,22 +402,34 @@
     element('theme').textContent = '融入議題｜' + work.issue;
     element('concept').textContent = work.concept;
     element('loading').textContent = '作品載入中…';
+    if (touring && !navigator.connection?.saveData) {
+      const next = works[(i+1)%works.length];
+      const resource = new URL(P5HubWorks.find(w => w.id === next.id).file, base.href);
+      if (!document.querySelector('link[rel="prefetch"][href="' + resource + '"]')) {
+        const hint = document.createElement('link');
+        hint.rel = 'prefetch';
+        hint.href = resource;
+        document.head.append(hint);
+      }
+    }
     element('loading').hidden = false;
     soundStatus.hidden = true;
     viewer.title = work.chinese + '的作品動畫';
-    viewer.src = 'template.html?' + query;
+    viewer.contentWindow.location.replace(new URL('template.html?' + query, base.href));
     window.scrollTo(0, 0);
     if (focus) element('work-title').focus({ preventScroll: true });
   }
 
   function showLocation(focus = false) {
     const query = new URLSearchParams(location.search);
-    show(works.find(work => work.id === query.get('work')), focus, query.get('seed'));
+    const path = location.pathname.replace(/index\.html$/, '');
+    const index = slugs.findIndex(slug => path === new URL('work/' + slug + '/', root).pathname);
+    show(works[index], focus, query.get('seed'), query.get('preset'));
   }
 
   function navigate(work) {
     history.pushState(null, '', artworkUrl(work));
-    show(work, true);
+    showLocation(true);
   }
 
   function follow(event, work) {
@@ -360,7 +450,7 @@
     photo.width = photo.height = 768;
     photo.alt = '';
     const caption = document.createElement('div');
-    caption.className = 'card-caption glass';
+    caption.className = 'card-caption';
     const english = document.createElement('span');
     english.className = 'card-english';
     english.lang = 'en';
@@ -368,18 +458,185 @@
     const chinese = document.createElement('span');
     chinese.className = 'card-chinese';
     chinese.textContent = work.chinese;
-    caption.append(english, chinese);
-    link.append(photo, caption);
+    caption.dataset.no = '0' + (works.indexOf(work) + 1);
+    caption.append(chinese, english);
+    const video = document.createElement('video');
+    video.muted = video.loop = video.playsInline = video.hidden = true;
+    video.setAttribute('aria-hidden','true');
+    video.preload = 'none';
+    link.onpointerenter = () => {
+      if (!matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches) return;
+      video.src ||= 'exhibition-images/' + work.preset + '.mp4';
+      video.play().then(() => { video.hidden = !!active || !link.matches(':hover'); }).catch(() => {});
+    };
+    link.onpointerleave = () => { video.pause(); video.hidden = true; };
+    link.append(photo, video, caption);
     return link;
   }
 
   function shortcut(key) {
-    if (key === 'pause' || key === 'new-seed') command(key);
+    if (!transition && (key === 'pause' || key === 'new-seed')) command(key);
     if (key === 'escape' && active) {
       if (fullscreen) exitFullscreen();
       else navigate();
     }
   }
+
+  function wake() {
+    detail.classList.remove('idle');
+    clearTimeout(idle);
+    if (fullscreen) idle = setTimeout(() => {
+      if (!statementOpen && !shareDialog.open) detail.classList.add('idle');
+    }, 3000);
+  }
+  for (const type of ['pointerdown','pointermove','keydown']) document.addEventListener(type, wake);
+  document.addEventListener('visibilitychange', () => {
+    command('freeze-preview', { enabled: document.hidden });
+    if (document.hidden) score?.mute();
+  });
+  volume.oninput = () => {
+    put('exhibition:volume', volume.value);
+    outputGain?.gain.setTargetAtTime(volume.value / 100, audioContext.currentTime, .04);
+  };
+
+  function syncLoop() {
+    command('exhibition-auto-seed', { enabled: touring || autoSeed, touring });
+  }
+
+  function reflectTour() {
+    element('tour').textContent = touring ? '停止連續觀展' : '▷ 連續觀展';
+    element('tour').setAttribute('aria-pressed', touring);
+    element('tour-options').hidden = !touring;
+    autoSeedButton.hidden = touring || active === works[3];
+    syncLoop();
+  }
+
+  function advance() {
+    if (transition || shareDialog.open) return;
+    pauseButton.disabled = reseedButton.disabled = true;
+    captureButton.disabled = true;
+    const next = works[(works.indexOf(active) + 1) % works.length];
+    const title = element('interlude');
+    title.textContent = next.chinese;
+    title.hidden = false;
+    command('freeze-preview', { enabled: true });
+    outputGain?.gain.setTargetAtTime(0, audioContext.currentTime, .22);
+    transition = setTimeout(() => {
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+      history.replaceState(null, '', artworkUrl(next, seed));
+      showLocation();
+    }, 1250);
+  }
+
+  function setTour(value) {
+    if (value && exploring) setExplore(false);
+    if (transition) {
+      clearTimeout(transition);
+      transition = undefined;
+      element('interlude').hidden = true;
+      command('freeze-preview', { enabled: false });
+      captureButton.disabled = pauseButton.disabled = reseedButton.disabled = !ready;
+      outputGain?.gain.setTargetAtTime(volume.value / 100, audioContext.currentTime, .1);
+    }
+    touring = value;
+    reflectTour();
+  }
+  element('tour-start').onclick = () => {
+    touring = true;
+    navigate(works[0]);
+    if (wantsSound) enableSound();
+  };
+  element('tour').onclick = () => setTour(!touring);
+
+  function setExplore(value) {
+    if (value === exploring) return;
+    if (value && touring) setTour(false);
+    exploring = value;
+    detail.classList.toggle('exploring', value);
+    element('lab').hidden = !value;
+    element('essay').hidden = value;
+    element('explore').setAttribute('aria-pressed', value);
+    element('intro').setAttribute('aria-pressed', !value);
+    if (value) lab.open();
+    else lab.close();
+  }
+  element('explore').onclick = () => setExplore(true);
+  element('intro').onclick = () => setExplore(false);
+
+  function favoriteIndex() {
+    return favorites.findIndex(f => f.id === active?.id && f.preset === currentPreset && f.seed === currentSeed);
+  }
+  function reflectHeart() {
+    const saved = favoriteIndex() >= 0;
+    element('heart').textContent = saved ? '♥ 已收藏' : '♡ 收藏';
+    element('heart').setAttribute('aria-pressed', saved);
+    element('saved-count').textContent = favorites.length || '';
+  }
+  function persist(list) {
+    if (!put(savedKey, JSON.stringify(list))) {
+      alert('無法儲存，請檢查瀏覽器的儲存空間與權限。');
+      return;
+    }
+    favorites = list;
+    reflectHeart();
+  }
+  element('heart').onclick = () => {
+    const i = favoriteIndex();
+    if (i >= 0) return persist(favorites.filter((_, j) => i !== j));
+    const canvas = viewer.contentDocument.querySelector('canvas');
+    const thumb = document.createElement('canvas');
+    thumb.width = thumb.height = 196;
+    thumb.getContext('2d').drawImage(canvas, 0, 0, 196, 196);
+    persist([{ id: active.id, preset: currentPreset, seed: currentSeed, image: thumb.toDataURL('image/webp', .79) }, ...favorites]);
+  };
+  function renderShelf() {
+    const list = element('saved');
+    list.replaceChildren();
+    if (!favorites.length) list.textContent = '尚無收藏。進入作品後按 ♡ 收藏種子。';
+    for (const item of favorites) {
+      const work = works.find(w => w.id === item.id);
+      const entry = document.createElement('div');
+      const img = document.createElement('img');
+      img.src = item.image;
+      img.alt = work.chinese;
+      const a = document.createElement('a');
+      a.href = artworkUrl(work, item.seed, item.preset);
+      a.append(img, work.chinese, document.createElement('br'), item.preset + ' · ' + item.seed);
+      a.onclick = e => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        element('shelf').close();
+        history.pushState(null, '', a.href);
+        showLocation(true);
+        if (wantsSound) enableSound();
+      };
+      const remove = document.createElement('button');
+      remove.textContent = '移除';
+      remove.onclick = () => { persist(favorites.filter(f => f !== item)); renderShelf(); };
+      entry.append(a, remove);
+      list.append(entry);
+    }
+  }
+  element('collection').onclick = () => { renderShelf(); element('shelf').showModal(); };
+  reflectHeart();
+  element('format').onchange = () => {
+    for (const link of [shareDownload, shareDownload8K]) {
+      if (link.href) URL.revokeObjectURL(link.href);
+      link.removeAttribute('href');
+      link.hidden = true;
+    }
+    shareNative.hidden = true;
+    shareCreate8K.hidden = !allow8K();
+    paintShare(shareImage, active, shareSnapshot, 960, true);
+    prepareShare(3840);
+  };
+  element('copy').onclick = async () => {
+    const url = artworkUrl(active, shareSnapshot.seed, currentPreset);
+    try {
+      await navigator.clipboard.writeText(url);
+      element('copy').textContent = '已複製連結';
+    } catch { prompt('作品連結', url); }
+  };
 
   element('works').append(...works.map(card));
   element('back').addEventListener('click', event => follow(event));
@@ -388,12 +645,13 @@
   autoSeedButton.addEventListener('click', () => {
     autoSeed = !autoSeed;
     autoSeedButton.setAttribute('aria-pressed', autoSeed);
-    command('exhibition-auto-seed', { enabled: autoSeed });
+    syncLoop();
   });
   captureButton.addEventListener('click', capture);
   shareCreate8K.addEventListener('click', () => prepareShare(7680));
   shareDialog.addEventListener('close', () => {
     if (!shareDialog.open) clearScreenshot();
+    wake();
   });
   shareNative.addEventListener('click', async () => {
     if (!screenshotFile) return;
@@ -417,6 +675,7 @@
   soundButton.addEventListener('click', () => {
     if (score || soundRequest) {
       wantsSound = false;
+      put('exhibition:sound','off');
       stopScore();
     } else {
       enableSound();
@@ -430,18 +689,28 @@
     switch (data.kind) {
       case 'ready':
         ready = true;
+        lab.setup(works.indexOf(active), data.values);
+        element('explore').disabled = element('heart').disabled = false;
+        if (document.hidden) command('freeze-preview', { enabled: true });
         recordSeed(data.seed);
         pauseButton.disabled = soundButton.disabled = reseedButton.disabled = false;
         captureButton.disabled = encodingScreenshot;
-        autoSeedButton.hidden = data.values.loopMode !== 'new';
+        autoSeedButton.hidden = touring || data.values.loopMode !== 'new';
         autoSeedButton.setAttribute('aria-pressed', autoSeed);
-        command('exhibition-auto-seed', { enabled: autoSeed });
+        syncLoop();
         reflectPause(data.paused);
         element('loading').hidden = true;
         send({ kind: 'preview', zoom: 100, presenting: true });
         connectScore();
         break;
+      case 'tour-end': if (touring) advance(); break;
+      case 'activity': wake(); break;
+      case 'status':
+        if (exploring) lab.read();
+        if (touring && active === works[3] && data.time >= Number(element('tour-duration').value) && !paused) advance();
+        break;
       case 'settings':
+
         if (data.command === 'new-seed' || data.command === 'loop-seed') recordSeed(data.seed);
         break;
       case 'pause':
@@ -449,7 +718,7 @@
         if (paused) score?.mute();
         break;
       case 'score':
-        if (!shareSnapshot) score?.update(data);
+        if (!document.hidden && !shareSnapshot && !transition) score?.update(data);
         break;
       case 'shortcut':
         if (!shareDialog.open) shortcut(data.command);
@@ -461,7 +730,7 @@
   });
 
   window.addEventListener('keydown', event => {
-    if (shareDialog.open) return;
+    if (shareDialog.open || element('shelf').open) return;
     const key = P5HubKey(event);
     if (active && (key === 'pause' || key === 'new-seed' || key === 'escape')) {
       event.preventDefault();

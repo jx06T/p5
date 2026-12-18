@@ -39,6 +39,11 @@
         coreDefinition: 0,
         ringHierarchy: 0,
         grainFlow: 0,
+        scarDepth: 0,
+        rayStrength: 0,
+        livingEdge: 0,
+        annualContrast: 0,
+        scarMemory: 0,
         bg: '#14242b',
         core: '#efd09a',
         early: '#bba974',
@@ -51,7 +56,7 @@
 
     let ctx, paper, pc;
 
-    let rings, means, colors, fibers, palette;
+    let rings, means, colors, fibers, palette, scars, rays;
 
     let elapsed = 0;
     let painted = 0;
@@ -124,6 +129,18 @@
         palette = colorKeys.map(key => cfg[key]);
         const rand = rng(seed);
         const Y = cfg.years;
+        const history = rng(seed ^ 0x48f5a62d);
+        scars = [.18, .43, .68].map(year => ({
+            year: Math.round(Y * (year + history() * .09)),
+            angle: history() * TAU,
+            width: .08 + history() * .12
+        }));
+        rays = Array.from({ length: 155 }, () => ({
+            j: Math.floor(history() * POINTS),
+            start: .03 + history() * .7,
+            length: .08 + history() * .32,
+            light: history() > .42
+        }));
 
         const phase = Array.from(
             { length: 8 },
@@ -167,6 +184,14 @@
                     0.18 * Math.sin(11 * a + phase[7])
                 )
             );
+            if (cfg.scarMemory) {
+                let indentation = 0;
+                for (const mark of scars) {
+                    const width = mark.width * 1.8;
+                    indentation += Math.exp(-(1 - Math.cos(a - mark.angle - .25)) / width ** 2);
+                }
+                outlineShape[j] *= Math.exp(-cfg.scarMemory * .21 * indentation);
+            }
 
             maxShape = Math.max(
                 maxShape,
@@ -225,11 +250,22 @@
                     )
                 );
 
-                // 保證厚度永遠為正值
+                // A narrow sector grows slowly after an injury and recovers over several years.
+                let scar = 0;
+                if (cfg.scarDepth) {
+                    for (const mark of scars) {
+                        const age = (t - mark.year) / Y;
+                        if (age < 0 || age > .23) continue;
+                        const offset = a - mark.angle - .48 * age;
+                        const width = mark.width * (1 + cfg.scarMemory * .85) + age * .4;
+                        const distance = (1 - Math.cos(offset)) / width ** 2;
+                        scar += Math.exp(-distance - age * (15 - 6 * cfg.scarMemory));
+                    }
+                }
                 weights[t - 1] =
                     base *
                     yearWeight[t - 1] *
-                    Math.exp(asym + detail);
+                    Math.exp(asym + detail - 3.2 * cfg.scarDepth * scar);
 
                 sum += weights[t - 1];
             }
@@ -394,6 +430,48 @@
 
         c.fill('evenodd');
 
+        if (cfg.annualContrast) {
+            // Dark latewood accumulates on the outside of each growing ring.
+            const late = .60 + .09 * Math.sin(t * 1.68);
+            if (f > late) {
+                c.beginPath();
+                outline(c, inner, outer, f);
+                for (let j = POINTS - 1; j >= 0; j--) {
+                    point(c, j, inner[j] + (outer[j] - inner[j]) * late, j === POINTS - 1);
+                }
+                c.closePath();
+                c.fillStyle = cfg.bg;
+                c.globalAlpha = cfg.annualContrast * (.32 + .20 * Math.sin(t * 1.77) ** 2);
+                c.fill('evenodd');
+                c.globalAlpha = 1;
+            }
+            c.beginPath();
+            outline(c, inner, outer, Math.min(f, .27));
+            c.strokeStyle = cfg.core;
+            c.globalAlpha = cfg.annualContrast * (.29 + .16 * Math.sin(t * 2.24) ** 2);
+            c.lineWidth = .72;
+            c.stroke();
+            c.globalAlpha = 1;
+        }
+
+        if (cfg.rayStrength) {
+            c.save();
+            c.clip('evenodd');
+            for (const light of [false, true]) {
+                c.beginPath();
+                for (const ray of rays) {
+                    if (ray.light !== light || t / cfg.years < ray.start || t / cfg.years > ray.start + ray.length) continue;
+                    point(c, ray.j, inner[ray.j] - 1, true);
+                    point(c, ray.j, outer[ray.j] + 1);
+                }
+                c.lineWidth = light ? .68 : .5;
+                c.strokeStyle = light ? cfg.core : cfg.bg;
+                c.globalAlpha = cfg.rayStrength * (light ? .33 : .49);
+                c.stroke();
+            }
+            c.restore();
+        }
+
         // ---------------------------------
         // 紋理隨年輪同步生長
         // ---------------------------------
@@ -451,6 +529,47 @@
         c.lineWidth = width * cfg.lineWeight * detail.contour * (1 + core * .55);
 
         c.stroke();
+        if (cfg.scarDepth) {
+            for (const mark of scars) {
+                const age = (t - mark.year) / cfg.years;
+                if (age < 0 || age > .12 + .10 * cfg.scarMemory) continue;
+                c.save();
+                c.strokeStyle = t === mark.year ? cfg.bg : cfg.rim;
+                c.lineCap = 'round';
+                c.globalAlpha = cfg.scarDepth * (t === mark.year ? .7 : .36 + .26 * cfg.scarMemory) *
+                    Math.exp(-age * (22 - 12 * cfg.scarMemory));
+                c.lineWidth = (t === mark.year ? 1.8 : .9) * (1 + cfg.scarMemory);
+                c.beginPath();
+                const center = Math.round((mark.angle + .48 * age) * POINTS / TAU);
+                const span = Math.round(mark.width * POINTS / TAU * (1 + cfg.scarMemory) *
+                    Math.max(.1, 1 - age * (6 - 2 * cfg.scarMemory)));
+                for (let k = -span; k <= span; k++) {
+                    const j = (center + k + POINTS) % POINTS;
+                    point(c, j, inner[j] + (outer[j] - inner[j]) * f, k === -span);
+                }
+                c.stroke();
+                c.restore();
+            }
+        }
+    }
+
+    function drawFront(c, age) {
+        const whole = Math.floor(age);
+        if (whole >= cfg.years) return;
+        const f = age - whole;
+        band(c, whole + 1, f);
+        if (!cfg.livingEdge) return;
+        c.save();
+        c.beginPath();
+        outline(c, rings[whole], rings[whole + 1], f);
+        c.strokeStyle = cfg.core;
+        const glow = cfg.livingEdge * Math.min(1, (cfg.years - age) / 5);
+        for (const [width, strength] of [[6, .07], [3, .14], [1.2, .8]]) {
+            c.lineWidth = width;
+            c.globalAlpha = strength * glow;
+            c.stroke();
+        }
+        c.restore();
     }
 
     // =====================================
@@ -472,7 +591,10 @@
     }
 
     // 依照實際平均半徑反推年齡
+    let markedAge, uniform = false;
+
     function currentAge() {
+        if (uniform) return cfg.years * Math.min(1, elapsed / cfg.duration);
 
         const u = Math.min(
             1,
@@ -524,6 +646,10 @@
         const whole = Math.floor(age);
 
         // 已完成的年輪只繪製一次
+        if (painted > whole) {
+            drawCore(pc);
+            painted = 0;
+        }
         while (painted < whole) {
             band(pc, ++painted, 1);
         }
@@ -532,17 +658,22 @@
         ctx.drawImage(paper, 0, 0);
 
         // 平滑繪製目前正在生長的年輪
-        if (whole < cfg.years) {
-            band(
-                ctx,
-                whole + 1,
-                age - whole
-            );
+        drawFront(ctx, age);
+        if (markedAge) {
+            ctx.save();
+            ctx.beginPath();
+            outline(ctx, rings[markedAge - 1], rings[markedAge], 1);
+            ctx.strokeStyle = '#fff0c9';
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([7, 5]);
+            ctx.stroke();
+            ctx.restore();
         }
 
         P5Hub.report(
             `年齡 ${age.toFixed(1)} / ${cfg.years} ｜ ${elapsed.toFixed(1)} 秒`
         );
+        return age;
     }
 
     function drawSnapshot(target) {
@@ -550,7 +681,7 @@
         const whole = Math.floor(age);
         drawCore(target);
         for (let ring = 1; ring <= whole; ring++) band(target, ring, 1);
-        if (whole < cfg.years) band(target, whole + 1, age - whole);
+        drawFront(target, age);
     }
 
     const groups = {
@@ -575,7 +706,12 @@
             ['lineWeight', '輪廓線粗細倍率', .3, 2, .05],
             ['coreDefinition', '核心清晰度', 0, 1, .05],
             ['ringHierarchy', '主要與次要年輪對比', 0, 1, .05],
-            ['grainFlow', '纖維沿年輪方向', 0, 1, .05]
+            ['grainFlow', '纖維沿年輪方向', 0, 1, .05],
+            ['scarDepth', '生長傷痕深度', 0, 1, .05],
+            ['rayStrength', '放射木理', 0, 1, .05],
+            ['livingEdge', '生長邊緣亮度', 0, 1, .05],
+            ['annualContrast', '早材與晚材明暗差', 0, 1, .05],
+            ['scarMemory', '生長傷痕延伸與外緣凹陷', 0, 1, .05]
         ],
         '配色': [
             ['bg', '背景'], ['core', '核心'], ['early', '第一色帶'], ['inner', '第二色帶'],
@@ -610,6 +746,21 @@
         pc = paper.getContext('2d');
 
         P5Hub.mount({
+            customView: () => Boolean(markedAge),
+            explore(action, value) {
+                if (action === 'close') {
+                    markedAge = undefined;
+                    uniform = false;
+                }
+                if (action === 'age') markedAge = value;
+                if (action === 'uniform') uniform = value;
+                if (action === 'read') {
+                    const span = Math.min(10, cfg.years);
+                    const width = i => means[i + span] - means[i];
+                    return { age: currentAge(), ratio: width(0) / width(cfg.years - span),
+                        radius: (means[markedAge] - means[0]) / (means[cfg.years] - means[0]) };
+                }
+            },
             canvas, settings: cfg, groups, reset: rebuild, loop: true, score: true, drawSnapshot,
             integers: ['years', 'texture'],
             setPaused: value => { paused = value; },
@@ -633,8 +784,10 @@
             );
         }
 
-        render();
-        P5Hub.score(elapsed, elapsed / cfg.duration, elapsed >= cfg.duration ? 'hold' : '');
+        const age = render();
+        const event = scars.filter(mark => age >= mark.year).length;
+        P5Hub.score(elapsed, elapsed / cfg.duration, elapsed >= cfg.duration ? 'hold' : '', undefined,
+            { event, age: age / cfg.years, pan: event ? Math.cos(scars[event - 1].angle) * .63 : 0 });
         P5Hub.cycle(elapsed >= cfg.duration, seconds, cfg.bg);
     };
 

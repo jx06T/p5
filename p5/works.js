@@ -18,6 +18,20 @@ window.P5HubVideoBatch = [
   { id: 'nowhere-away', preset: '04S', seed: 2384, duration: 95 }
 ];
 
+window.P5HubPreviousExhibitionBatch = window.P5HubVideoBatch.map(clip => ({
+  ...clip,
+  preset: { '01O': '01P', '02M': '02N', '03S': '03T', '04S': '04W' }[clip.preset]
+}));
+
+window.P5HubRevisedExhibitionBatch = window.P5HubPreviousExhibitionBatch.map(clip => ({
+  ...clip,
+  preset: { '01P': '01Q', '02N': '02O', '03T': '03U', '04W': '04X' }[clip.preset]
+}));
+
+window.P5HubExhibitionBatch = window.P5HubRevisedExhibitionBatch.map(clip =>
+  clip.preset === '04X' ? { ...clip, preset: '04Y' } : clip
+);
+
 window.P5HubParseSeed = value => {
   if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff ? value : undefined;

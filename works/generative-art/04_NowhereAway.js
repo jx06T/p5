@@ -32,6 +32,14 @@
     frontShare: 85,
     shardShape: 'mixed',
     shardPalette: 'classic',
+    markerSize: 0,
+    markerRed: '#e04225',
+    markerGold: '#ffbc39',
+    markerBlue: '#153989',
+    shardRelief: 0,
+    discRelief: 0,
+    discStyle: 'classic',
+    releaseSpread: 0,
 
     // 清理者
     sweepTime: 1.25,
@@ -110,6 +118,8 @@
 
   let ctx, canvas;
   let P = [];
+  let pushLoad = 0, falling = 0;
+  const bins = Array.from({ length: NX * NY }, () => []);
 
   let elapsed = 0;
   let acc = 0;
@@ -163,6 +173,7 @@
     if (isGlobe) globeRenderer.reset(seed, C);
 
     P = [];
+    pushLoad = falling = 0;
     elapsed = acc = 0;
     paused = false;
 
@@ -212,6 +223,20 @@
       });
     }
 
+    if (C.markerSize && !isGlobe) {
+      // Select existing fragments on the working face. Their identity survives every transfer.
+      const candidates = P.filter(p => p.u < L);
+      for (const [x, y, color, kind] of [
+        [.52, .5, C.markerRed, 0], [.29, .65, C.markerGold, 3], [.73, .77, C.markerBlue, 2]
+      ]) {
+        if (!candidates.length) break;
+        const distance = p => Math.hypot(p.u - x * L, p.v - y * L);
+        const closest = candidates.reduce((a, b) => distance(a) < distance(b) ? a : b);
+        candidates.splice(candidates.indexOf(closest), 1);
+        Object.assign(closest, { marker: true, r: C.markerSize, color, kind });
+        walls(closest);
+      }
+    }
     cleaner = cleanerRoute(0);
 
     // 初始碰撞修正
@@ -397,10 +422,8 @@
 
   function collide() {
 
-    const bins = Array.from(
-      { length: NX * NY },
-      () => []
-    );
+    for (const bin of bins) bin.length = 0;
+    const reach = Math.ceil(2 * Math.max(C.maxSize, C.markerSize) / CELL);
 
     for (let i = 0; i < P.length; i++) {
 
@@ -426,9 +449,6 @@
         NY - 1,
         Math.floor(a.v / CELL)
       );
-
-      const reach =
-        Math.ceil(2 * C.maxSize / CELL);
 
       for (
         let dy = -reach;
@@ -526,6 +546,7 @@
 
     const distance = Math.sqrt(distanceSquared);
     // 讓碎片沿圓盤邊緣讓位，保留原本的速度。
+    if (!distance) return;
     const fraction = Math.min(contact - distance, limit) / distance;
     p.u += dx * fraction;
     p.v += dy * fraction;
@@ -551,6 +572,8 @@
     const nudge = C.returnNudge && C.returnContactRadius ? 1 + C.returnNudge : C.returnNudge;
     const returnLimit = returning ? nudge * Math.hypot(moveX, moveY) : 0;
     const down = C.cleaningMode === 'turnover' ? Math.cos(w.flip) : 1;
+    let contact = 0;
+    let sliding = 0;
 
     for (const p of P) {
 
@@ -583,6 +606,7 @@
 
           // 清理圓盤向外移動時，近處碎片沿掃動方向被推開。
           if (q < 1) {
+            contact += 1 - q;
             follow = growing ? mix(follow, 9, pushStrength) : 9;
             const force =
               .45 + .55 * (1 - q);
@@ -641,6 +665,20 @@
         ty = mix(ty * Math.cos(w.flip), (H - p.v) * C.flipGather, w.gather);
       }
 
+      if (C.releaseSpread && C.cleaningMode === 'turnover') {
+        if (w.stage === 'flip' && role === 2) {
+          // Hold part of the pile on the old face until the surface has tipped.
+          const sign = cleaningFace === 0 ? 1 : -1;
+          const slope = (1 - sign * down) / 2;
+          const release = ease(clamp((slope - .29 - p.parking * .54) / .17, 0, 1));
+          const slip = depositVelocity(p, C.gravity * (1.25 + p.layer * .55), sign * (1 - 2 * release));
+          ty = mix(ty, slip * (1 + release * .75), C.releaseSpread);
+        } else if (w.settling && role === 0 && !w.active) {
+          ty *= 1 + C.releaseSpread * w.settling * (.45 + p.layer);
+        }
+      }
+      if (role === 0 && w.settling) sliding += Math.abs(p.vy);
+
       // 平滑調整速度
       const a =
         1 - Math.exp(-follow * DT);
@@ -667,6 +705,8 @@
         );
     }
 
+    pushLoad = mix(pushLoad, clamp(contact / 10, 0, 1), .24);
+    falling = clamp(sliding / (P.length * 29), 0, 1);
     // 碰撞迭代
     for (
       let i = 0;
@@ -779,7 +819,53 @@
 
   function disc(f, x, y, r, color) {
 
+    if (C.discStyle !== 'classic') {
+      styledDisc(f, x, y, r, color);
+      return;
+    }
     const segments = 32;
+    if (C.discRelief) {
+      const base = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+      const normal = [[0, 0, 1], [1, 0, 0], [0, 0, -1], [-1, 0, 0]][f];
+      const height = r * .32 * C.discRelief;
+      const ring = (radius, lift) => Array.from({ length: segments }, (_, i) => {
+        const a = i * TAU / segments;
+        const coords = xyz(f, x + radius * Math.cos(a), y + radius * Math.sin(a));
+        return project(coords.map((value, j) => value + lift * normal[j]));
+      });
+      const bottom = ring(r, 0);
+      const top = ring(r, height);
+      const inner = ring(r * .82, height * 1.24);
+      ctx.save();
+      ctx.translate(r * .14 * C.discRelief, r * .20 * C.discRelief);
+      polygon(bottom);
+      ctx.fillStyle = 'rgba(12,23,27,0.27)';
+      ctx.fill();
+      ctx.restore();
+
+      // Project a low cylinder and bevel directly on the moving cube face.
+      polygon(bottom);
+      ctx.fillStyle = matteColor(base, -.35);
+      ctx.fill();
+      for (let i = 0; i < segments; i++) {
+        const next = (i + 1) % segments;
+        polygon([bottom[i], bottom[next], top[next], top[i]]);
+        ctx.fillStyle = matteColor(base, -.32 + .12 * Math.cos(i * TAU / segments + .8));
+        ctx.fill();
+      }
+      polygon(top);
+      ctx.fillStyle = matteColor(base, .27);
+      ctx.fill();
+      polygon(inner);
+      const center = project(xyz(f, x, y).map((value, i) => value + height * 1.24 * normal[i]));
+      const gradient = ctx.createLinearGradient(center[0] - r * .5, center[1] - r, center[0] + r * .5, center[1] + r);
+      gradient.addColorStop(0, matteColor(base, .50));
+      gradient.addColorStop(.52, matteColor(base, .14));
+      gradient.addColorStop(1, matteColor(base, -.15));
+      ctx.fillStyle = gradient;
+      ctx.fill();
+      return;
+    }
     polygon(
 
       Array.from(
@@ -794,6 +880,73 @@
 
     ctx.fillStyle = color;
     ctx.fill();
+  }
+
+  function styledDisc(f, x, y, r, color) {
+    const base = [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+    const normal = [[0, 0, 1], [1, 0, 0], [0, 0, -1], [-1, 0, 0]][f];
+    const facet = C.discStyle === 'facet';
+    const open = C.discStyle === 'ring';
+    const porcelain = C.discStyle === 'porcelain';
+    const segments = facet ? 8 : 40;
+    const height = r * .26 * C.discRelief;
+    const hole = .54;
+    const ring = (radius, lift) => Array.from({ length: segments }, (_, i) => {
+      const a = i * TAU / segments + (facet ? Math.PI / 8 : 0);
+      const coords = xyz(f, x + radius * Math.cos(a), y + radius * Math.sin(a));
+      return project(coords.map((value, axis) => value + lift * normal[axis]));
+    });
+    const bottom = ring(r, 0);
+    const top = ring(r, height);
+    const bottomHole = open ? ring(r * hole, 0) : null;
+    const topHole = open ? ring(r * hole, height) : null;
+    const fillShape = (points, fill, opening) => {
+      polygon(points);
+      if (opening) tracePolygon(opening);
+      ctx.fillStyle = fill;
+      ctx.fill('evenodd');
+    };
+
+    // Ground contact and the shallow side wall are separate from the flat upper face.
+    ctx.save();
+    ctx.translate(r * .11, r * .17);
+    fillShape(bottom, 'rgba(18,34,37,0.30)', bottomHole);
+    ctx.restore();
+    fillShape(bottom, matteColor(base, -.35), bottomHole);
+    for (let i = 0; i < segments; i++) {
+      const next = (i + 1) % segments;
+      const faceLight = -.25 + .18 * Math.cos(i * TAU / segments + .8);
+      fillShape([bottom[i], bottom[next], top[next], top[i]], matteColor(base, faceLight));
+      if (open) {
+        fillShape([bottomHole[i], bottomHole[next], topHole[next], topHole[i]], matteColor(base, -.38 - faceLight * .2));
+      }
+    }
+
+    const light = rotate3(normal);
+    const tint = clamp(.06 + .13 * (-.56 * light[0] - .63 * light[1] + .53 * light[2]), -.1, .24);
+    fillShape(top, matteColor(base, tint), topHole);
+
+    if (open) {
+      fillShape(ring(r * .99, height), matteColor(base, .34), ring(r * .87, height));
+    } else if (porcelain) {
+      // A pale ceramic tile with a dark, fine outline and a softly lit rim.
+      fillShape(top, matteColor(base, -.28));
+      fillShape(ring(r * .91, height), matteColor(base, .24));
+      fillShape(ring(r * .77, height), matteColor(base, tint + .04));
+    } else if (facet) {
+      // Broad planar bevels echo the mineral fragments instead of a curved highlight.
+      const inner = ring(r * .72, height);
+      for (let i = 0; i < segments; i++) {
+        const next = (i + 1) % segments;
+        fillShape([top[i], top[next], inner[next], inner[i]],
+          matteColor(base, tint + .22 * Math.cos(i * TAU / segments + .8)));
+      }
+      fillShape(inner, matteColor(base, tint + .05));
+    } else {
+      // A nearly flat dark puck, with a single restrained rim highlight.
+      fillShape(top, matteColor(base, tint + .18));
+      fillShape(ring(r * .88, height), matteColor(base, tint));
+    }
   }
 
   // =====================================
@@ -817,13 +970,28 @@
   }
 
   function shard(f, p, x) {
-    polygon(fragmentOffsets(p).map(([dx, dy]) => pt(f, x + dx, p.v + dy)));
+    const points = fragmentOffsets(p).map(([dx, dy]) => pt(f, x + dx, p.v + dy));
+    if (C.shardRelief) {
+      const offset = p.r * C.shardRelief * .28;
+      ctx.save();
+      ctx.translate(offset * .6, offset);
+      polygon(points);
+      ctx.fillStyle = 'rgba(12,31,35,' + C.shardRelief * .39 + ')';
+      ctx.fill();
+      ctx.restore();
+    }
+    polygon(points);
     ctx.fillStyle = p.color;
     ctx.fill();
 
     ctx.strokeStyle = '#17252b45';
     ctx.lineWidth = .65;
     ctx.stroke();
+    if (C.shardRelief && (p.marker || p.r > 5)) {
+      polygon([points[0], points[1], pt(f, x, p.v)]);
+      ctx.fillStyle = 'rgba(255,247,217,' + C.shardRelief * .46 + ')';
+      ctx.fill();
+    }
 
     if (p.kind === 3 && C.shardShape === 'mixed') {
 
@@ -860,6 +1028,54 @@
   // 主畫面渲染
   // =====================================
 
+  let unfolded = false;
+  function renderNet() {
+    const size = S / 4.35, gap = size * .024;
+    ctx.fillStyle = C.bg;
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate((S - 4 * size - 3 * gap) / 2, (S - size) / 2);
+    const origins = [[1,0], [2,0], [3,0], [0,0], [1,-1], [1,1]];
+    const names = ['正面', '右側', '背面', '左側', '上方', '下方'];
+    const counts = [0,0,0,0,0,0];
+    for (const p of P) counts[Math.floor(p.u / L)]++;
+    origins.forEach(([x,y], f) => {
+      ctx.save();
+      ctx.translate(x * (size + gap), y * (size + gap));
+      ctx.fillStyle = C.face;
+      ctx.globalAlpha = f < 4 ? 1 : .35;
+      ctx.fillRect(0, 0, size, size);
+      ctx.globalAlpha = 1;
+      ctx.save();
+      ctx.scale(size/L, size/L);
+      ctx.beginPath();
+      ctx.rect(0, 0, L, L);
+      ctx.clip();
+      if (f < 4) {
+        for (const p of P) {
+          const local = diff(f*L, p.u);
+          if (local < -p.r || local > L + p.r) continue;
+          ctx.beginPath();
+          for (const [dx,dy] of fragmentOffsets(p)) ctx.lineTo(local + dx, p.v + dy);
+          ctx.fillStyle = p.color;
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(diff(f*L, cleaner.u), cleaner.y, C.discRadius * (cleaner.displayScale ?? 1), 0, TAU);
+        ctx.fillStyle = C.person;
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.font = size * .095 + 'px sans-serif';
+      ctx.fillStyle = '#10292dd9';
+      ctx.fillRect(0, 0, size * .54, size * .15);
+      ctx.fillStyle = '#f8ead5';
+      ctx.fillText(names[f] + ' ' + counts[f], size * .03, size * .109);
+      ctx.restore();
+    });
+    ctx.restore();
+  }
+
   function render() {
 
     if (auto) {
@@ -874,7 +1090,8 @@
       }
     }
 
-    if (isGlobe) {
+    if (unfolded) renderNet();
+    else if (isGlobe) {
       globeRenderer.draw(ctx, C, { yaw, particles: P, cleaner, fragmentOffsets });
     } else {
       renderCube();
@@ -910,6 +1127,9 @@
       pushDirection: disc.dir,
       pushAccent: disc.stroke % 3 === 0,
       sweepPeriod: C.sweepTime + C.returnTime,
+      pushLoad,
+      falling,
+      pan: clamp((disc.x / L - .5) * 1.4, -.7, .7),
       echoToFlip: disc.echoToFlip
     };
   }
@@ -1087,6 +1307,13 @@
       ['minSize', '最小半徑（px）', 2, 12, .5],
       ['maxSize', '最大半徑（px）', 3, 16, .5],
       ['frontShare', '初始正面比例（%）', 0, 100, 1],
+      ...(isGlobe ? [] : [
+        ['markerSize', '三枚識別礦片半徑（0 關閉）', 0, 16, .5],
+        ['shardRelief', '礦片切面與接觸陰影', 0, 1, .05],
+        ['discRelief', '圓盤厚度與倒角', 0, 1, .05],
+        ['discStyle', '圓盤樣式', [['classic', '原有圓盤'], ['slab', '深青薄片'], ['porcelain', '暖白陶片'], ['ring', '中空環片'], ['facet', '八角礦片']]],
+        ['releaseSpread', '翻面滑落時間差', 0, 1, .05]
+      ]),
       ['shardShape', '碎片樣式', [['mixed', '混合幾何'], ['paper', '紙屑'], ['beads', '珠粒'], ['chips', '礦片']]],
       ['shardPalette', '碎片色盤', [['classic', '原始'], ['signal', '警示'], ['mineral', '礦物'], ['carbon', '炭灰'], ['plastic', '塑膠'], ['cobalt', '鈷藍碎瓷'], ['moonstone', '銀灰蜜金']]]
     ],
@@ -1145,6 +1372,11 @@
       ['bg', '背景'],
       ['face', isGlobe ? '海洋' : '立方體'],
       ['person', '清理圓盤'],
+      ...(isGlobe ? [] : [
+        ['markerRed', '識別礦片一'],
+        ['markerGold', '識別礦片二'],
+        ['markerBlue', '識別礦片三']
+      ]),
       ...(isGlobe ? [['planetLand', '大陸'], ['planetHalo', '大氣光暈']] : [])
     ],
     ...(isGlobe ? {} : {
@@ -1185,6 +1417,16 @@
     if (isGlobe) globeRenderer = P5Hub.createGlobeRenderer(S, L);
 
     P5Hub.mount({
+      customView: () => unfolded,
+      explore(action, value) {
+        if (action === 'net') unfolded = value;
+        if (action === 'close') unfolded = false;
+        if (action === 'read') {
+          const counts = [0, 0, 0, 0];
+          for (const p of P) counts[Math.floor(p.u / L)]++;
+          return { counts, total: P.length, face: cleaningFace };
+        }
+      },
       score: !isGlobe,
       drawSnapshot: isGlobe ? undefined : drawSnapshot,
       scoreAt: seconds => scoreCues(cleanerRoute(seconds)),

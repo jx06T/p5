@@ -1,28 +1,23 @@
-<!doctype html>
-<html lang="zh-Hant">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171819">
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="exhibition.css">
-  <script src="works.js" defer></script>
-  <script src="score.js" defer></script>
-  <script src="exhibition.js" defer></script>
-  <title>生成藝術展</title>
-</head>
-<body>
+'use strict';
+document.body.insertAdjacentHTML('afterbegin', `
   <main id="gallery" class="gallery">
     <header class="gallery-header">
-      <h1>生成藝術展</h1>
+      <div class="mast"><span>GENERATIVE ART　/　2026</span>
+          <nav><a href="../about/">關於展覽</a><button id="collection">收藏 <span id="saved-count"></span></button><a href="../studio/">Studio ↗</a></nav>
+        </div>
+        <div class="heading"><div><h1>消失的尺度</h1><p lang="en">Measures of Disappearance</p></div>
+        <button class="pill" id="tour-start">▷　連續觀展</button></div>
     </header>
     <nav id="works" class="works" aria-label="四件參展作品"></nav>
     <noscript>請開啟 JavaScript 觀看展覽。</noscript>
+    <footer><span>01 — 04　／　生成藝術展</span><span>藍翊庭</span></footer>
+    <dialog id="shelf"><form method="dialog"><button>關閉 ×</button></form><h2>我的收藏</h2>
+      <p>保存在這個瀏覽器中。選擇縮圖可用相同種子重新觀看。</p><div id="saved"></div></dialog>
   </main>
 
   <main id="detail" class="detail" hidden>
     <header class="detail-toolbar">
-      <a id="back" class="glass control" href="exhibition.html" title="作品一覽">
+      <a id="back" class="glass control" href="../" title="作品一覽">
         <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
         <span class="control-label"><span aria-hidden="true">←</span> 作品一覽</span>
       </a>
@@ -74,24 +69,38 @@
       <div class="screen-slot">
         <div id="screen" class="screen">
           <iframe id="viewer" title="作品動畫" tabindex="-1"></iframe>
+          <div id="interlude" hidden></div>
           <p id="loading" class="loading glass" role="status">作品載入中…</p>
         </div>
       </div>
       <article id="statement" class="glass statement" aria-labelledby="work-title">
+        <div class="meta"><span id="number"></span><button id="tour"></button></div>
+        <label id="tour-options" hidden>連續觀展時，04 播放
+          <select id="tour-duration"><option value="45">45 秒</option><option value="95" selected>95 秒</option><option value="180">180 秒</option></select>
+        </label>
         <header>
           <p id="work-english" class="work-english" lang="en"></p>
           <h1 id="work-title" tabindex="-1"></h1>
           <p id="theme" class="theme"></p>
         </header>
-        <div class="concept">
-          <h2>創作理念</h2>
+        <div class="meta"><span id="seed"></span><button id="heart" title="收藏此版本與種子，重新觀看時從頭開始" disabled>♡ 收藏</button></div>
+        <div class="tabs" role="group" aria-label="作品資訊"><button id="intro" aria-pressed="true">創作理念</button><button id="explore" disabled aria-pressed="false">探索模式</button></div>
+        <div id="essay" class="concept">
+          
           <p id="concept"></p>
         </div>
+        <div id="lab" hidden></div>
+        <details id="method"><summary>生成原理</summary><p></p></details>
+        <details><summary>關於聲音</summary><p id="sound-note"></p>
+        <label>音量 <input type="range" id="volume" min="0" max="100"></label></details>
+        <nav class="meta"><a href="../" id="prev">← 上一件</a><a href="../" id="next">下一件 →</a></nav>
         <p id="sound-status" class="sound-status" role="status" hidden></p>
       </article>
     </div>
     <dialog id="share-dialog" class="glass" aria-labelledby="share-title">
       <h2 id="share-title">截圖分享</h2>
+      <select id="format" aria-label="輸出格式"><option value="card">作品典藏卡</option><option value="plain">純作品</option><option value="social">社群直式 4:5</option></select>
+      <button id="copy">複製作品連結</button>
       <canvas id="share-image" role="img" aria-label="附有作品名稱與種子的作品截圖" hidden></canvas>
       <p id="share-status" role="status">正在準備圖片…</p>
       <form method="dialog" class="share-controls">
@@ -103,5 +112,4 @@
       </form>
     </dialog>
   </main>
-</body>
-</html>
+`);

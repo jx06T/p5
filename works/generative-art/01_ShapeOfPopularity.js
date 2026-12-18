@@ -34,6 +34,12 @@
     paperFinish: 0,
     inkBands: 0,
     motifStyle: 'classic',
+    localSpread: 0,
+    lastPrint: false,
+    firstAccent: '#cc482c',
+    survivorWindow: .23,
+    finalDelay: .57,
+    finalSoundLead: 0,
 
     overlap: 0.13,
     jitter: 0.18,
@@ -48,6 +54,7 @@
   let slots, deck, pending, locked, finalGrid;
   let time, next, paused;
   let serial, finalPrints;
+  let placements, survivor, impressions, lastImpression;
 
   function rng(s) {
     return () => {
@@ -109,6 +116,7 @@
   }
 
   function original() {
+    if (engravedStyle()) return engravedPrint();
     const c = cv(240);
     const g = c.getContext('2d');
     const family = serial++;
@@ -181,13 +189,257 @@
     return { c, family, bg };
   }
 
+  function engravedStyle() {
+    return C.motifStyle === 'intaglio' || C.motifStyle === 'folio';
+  }
+
+  // One plate, two inks and a cut-out sun. All copies sample the printed pixels.
+  function engravedPrint() {
+    const plates = [
+      ['#173939', '#b5ddcb', '#f29b67'], ['#ece1be', '#1a4854', C.firstAccent],
+      ['#29243d', '#ebbc8c', '#df7464'], ['#b7432d', '#ffe5af', '#2d2434'],
+      ['#e6bf76', '#50263a', '#f9e9c3'], ['#d8dfce', '#27374c', '#b34230'],
+      ['#273958', '#dec7e7', '#f4b84e'], ['#efe0c9', '#803142', '#194854']
+    ];
+    const selected = integer(0, plates.length - 1);
+    const first = C.lastPrint && serial === 0;
+    const plateIndex = C.lastPrint && selected === 1 ? 6 : selected;
+    let [bg, ink, accent] = plates[first ? 1 : plateIndex];
+    if (C.paletteMode === 'restricted') {
+      const dark = lightness(...hexChannels(bg)) < .48;
+      const hue = baseHue + (selected - 3.5) * 4;
+      bg = 'hsl(' + hue + ' 27% ' + (dark ? 19 : 87) + '%)';
+      ink = 'hsl(' + (hue - 14) + ' 42% ' + (dark ? 84 : 17) + '%)';
+      accent = first ? C.firstAccent : 'hsl(' + (hue + 22) + ' 62% 51%)';
+    }
+    const c = cv(480);
+    const g = c.getContext('2d');
+    g.scale(2, 2);
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 240, 240);
+    if (C.paperFinish) {
+      const grain = rng(Math.imul(serial + 1, 7391189));
+      g.globalAlpha = C.paperFinish * .19;
+      for (let i = 0; i < 1800; i++) {
+        g.fillStyle = i % 2 ? '#fff1c8' : '#281d26';
+        g.fillRect(grain() * 240, grain() * 240, grain() * 1.9, .65);
+      }
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = ink;
+    g.lineWidth = .8;
+    g.strokeRect(10, 10, 220, 220);
+    g.beginPath();
+    g.rect(15, 15, 210, 210);
+    g.clip();
+    const offsetX = between(-19, 19), offsetY = between(-20, 20);
+    g.translate(first ? 120 : 120 + offsetX, first ? 120 : 120 + offsetY);
+    g.rotate(between(-1, 1));
+    const varied = C.motifStyle === 'folio' && !first;
+    if (varied) {
+      drawFolio(g, ink, accent, bg);
+      return { c, bg, family: serial++ };
+    }
+    const motif = integer(0, 3);
+    const phase = between(0, TAU);
+    const lobes = integer(3, 7);
+    const twist = between(-1.1, 1.1);
+    const sunX = between(-62, 62), sunY = between(-68, -22);
+    g.fillStyle = accent;
+    g.beginPath();
+    const radius = between(23, 52);
+    g.arc(first ? 0 : sunX, first ? 0 : sunY, first ? 43 : radius, 0, TAU);
+    g.fill();
+    for (let i = 0; i < 30; i++) {
+      const t = i / 29;
+      g.lineWidth = i % 6 === 0 ? 2.25 : 1.08;
+      if (motif === 0) {
+        path(g, 112, u => {
+          const x = (u - .5) * 340;
+          return [x, 165 * t - 54 + 32 * Math.sin(.023 * x + phase + twist * t) +
+            12 * Math.cos(.048 * x - 4 * t) + 26 * Math.sin(3 * t + x * .01)];
+        });
+      } else {
+        path(g, 155, u => {
+          const a = u * TAU;
+          if (motif === 1) {
+            const radius = (9 + 90 * t) * (1 + .19 * Math.sin(lobes * a + phase + twist * t * 4));
+            return [radius * Math.cos(a), radius * Math.sin(a)];
+          }
+          const tilt = twist * t * 2 + (motif === 2 ? .7 : 0);
+          const x = (motif === 2 ? 109 : 86) * Math.cos(a);
+          const y = (16 + 55 * t) * Math.sin(a) + (motif === 2 ? 0 : 20 * Math.sin(3 * a + phase));
+          return [x * Math.cos(tilt) - y * Math.sin(tilt), x * Math.sin(tilt) + y * Math.cos(tilt) + 46 * (t - .5)];
+        });
+      }
+    }
+    return { c, bg, family: serial++ };
+  }
+
+  // Broadly different compositions share the same paper and two-ink process.
+  function drawFolio(g, ink, accent, bg) {
+    const motif = integer(0, 9);
+    const phase = between(0, TAU);
+    const twist = between(-1.4, 1.4);
+    const density = integer(14, 37);
+    const offset = between(-25, 25);
+    g.strokeStyle = ink;
+    g.fillStyle = accent;
+    g.lineJoin = 'round';
+    if (motif === 0 || motif === 1) {
+      // Open waves and concentric botanical contours.
+      if (motif === 0) g.fillRect(-110, -65, 220, between(21, 57));
+      else {
+        g.beginPath();
+        g.ellipse(offset, -35, 34, 54, twist, 0, TAU);
+        g.fill();
+      }
+      const lobes = integer(3, 8);
+      for (let i = 0; i < density; i++) {
+        const t = i / (density - 1);
+        g.lineWidth = i % 5 ? .95 : 2.1;
+        path(g, 112, u => {
+          const a = TAU * u;
+          if (motif === 0) {
+            const x = (u - .5) * 340;
+            return [x, 186 * t - 91 + 29 * Math.sin(x * .026 + phase + t * twist)];
+          }
+          const r = (5 + 101 * t) * (1 + .23 * Math.sin(lobes * a + phase + t * twist));
+          return [offset + r * Math.cos(a), r * Math.sin(a)];
+        });
+      }
+    } else if (motif === 2) {
+      // Broad geometric planes with linework confined to each plane.
+      for (let i = 0; i < 4; i++) {
+        g.save();
+        g.translate(-79 + i * 53, between(-43, 43));
+        g.rotate(between(-.65, .65));
+        g.fillStyle = i % 2 ? accent : ink;
+        g.fillRect(-31, -76, 62, 152);
+        g.beginPath();
+        g.rect(-31, -76, 62, 152);
+        g.clip();
+        g.strokeStyle = i % 2 ? bg : accent;
+        g.lineWidth = 1.3;
+        for (let y = -120; y < 120; y += 8) path(g, 2, t => [-80 + t * 160, y + t * 38]);
+        g.restore();
+      }
+    } else if (motif === 3) {
+      // A branching fern with asymmetric leaf shapes and engraved veins.
+      g.rotate(twist * .5);
+      g.lineWidth = 2;
+      path(g, 60, t => [22 * Math.sin(t * 2.2 + phase), 106 - 212 * t]);
+      for (let i = 0; i < 17; i++) {
+        const t = (i + 1) / 18, side = i % 2 ? -1 : 1;
+        const x = 22 * Math.sin(t * 2.2 + phase), y = 106 - 212 * t;
+        const length = (22 + 78 * Math.sin(t * Math.PI)) * between(.75, 1.1);
+        g.fillStyle = i % 3 ? ink : accent;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.quadraticCurveTo(x + side * length * .45, y - 46, x + side * length, y - 24);
+        g.quadraticCurveTo(x + side * length * .7, y + 19, x, y);
+        g.fill();
+        g.strokeStyle = bg;
+        g.lineWidth = .8;
+        path(g, 20, u => [x + side * length * u, y - 24 * u - 9 * Math.sin(u * Math.PI)]);
+      }
+    } else if (motif === 4) {
+      // Offset square structures with generous negative space.
+      g.rotate(twist * .35);
+      for (let i = 0; i < 11; i++) {
+        const r = 9 + i * 9;
+        g.save();
+        g.rotate(.12 * i);
+        g.strokeStyle = i % 4 ? ink : accent;
+        g.lineWidth = i % 4 ? 1.3 : 4.3;
+        g.strokeRect(-r + offset, -r - offset * .35, 2 * r, 2 * r);
+        g.restore();
+      }
+    } else if (motif === 5) {
+      // Gradient dot field interrupted by contrasting elliptical forms.
+      const size = integer(7, 12);
+      for (let y = -115; y <= 115; y += size) {
+        for (let x = -115; x <= 115; x += size) {
+          const factor = .5 + .5 * Math.sin(x * .045 + y * .023 + phase) * Math.cos(y * .039 - twist);
+          g.fillStyle = Math.hypot(x - offset, y + offset) < 52 ? accent : ink;
+          g.beginPath();
+          g.arc(x, y, size * (.09 + .38 * factor), 0, TAU);
+          g.fill();
+        }
+      }
+    } else if (motif === 6) {
+      // A radiating fan with variable length and an offset circular cutout.
+      const x = offset * 2, y = 68 + offset;
+      const span = between(2.2, 4.6);
+      for (let i = 0; i < density * 2; i++) {
+        const a = phase + span * i / (density * 2 - 1);
+        const radius = between(100, 200);
+        g.strokeStyle = i % 6 ? ink : accent;
+        g.lineWidth = i % 6 ? 1.1 : 2.7;
+        path(g, 35, t => [x + radius * t * Math.cos(a + twist * t * .33), y + radius * t * Math.sin(a + twist * t * .33)]);
+      }
+      g.fillStyle = accent;
+      g.beginPath(); g.arc(x, y, between(17, 32), 0, TAU); g.fill();
+    } else if (motif === 7) {
+      // Interference of two separated line fields.
+      for (const side of [-1, 1]) {
+        g.save();
+        g.translate(side * 47, 0);
+        g.rotate(side * between(.45, 1.1));
+        g.strokeStyle = side < 0 ? ink : accent;
+        for (let i = 0; i < density; i++) {
+          const t = i / (density - 1);
+          g.lineWidth = i % 6 ? 1.1 : 2.3;
+          path(g, 75, u => {
+            const a = u * TAU;
+            return [(15 + 52 * t) * Math.cos(a), (35 + 65 * t) * Math.sin(a + twist * .13 * t)];
+          });
+        }
+        g.restore();
+      }
+    } else if (motif === 8) {
+      // Open organic silhouettes, with hatching only inside the shapes.
+      for (let i = 0; i < 3; i++) {
+        g.save();
+        g.translate(between(-64, 64), -62 + i * 64);
+        g.rotate(between(-1.6, 1.6));
+        g.beginPath();
+        g.moveTo(-65, 0);
+        g.bezierCurveTo(-28, -55, 63, -52, 68, 0);
+        g.bezierCurveTo(40, 47, -40, 42, -65, 0);
+        g.fillStyle = i % 2 ? accent : ink;
+        g.fill();
+        g.clip();
+        g.strokeStyle = bg;
+        g.lineWidth = 1;
+        for (let x = -80; x < 90; x += 6) path(g, 2, t => [x + 25 * t, -70 + 140 * t]);
+        g.restore();
+      }
+    } else {
+      // Open abstract lattice with variable spacing and two crossing inks.
+      for (const side of [-1, 1]) {
+        g.strokeStyle = side < 0 ? ink : accent;
+        g.lineWidth = 1.6;
+        for (let i = 0; i < density; i++) {
+          const t = i / (density - 1);
+          path(g, 72, u => {
+            const x = (u - .5) * 330;
+            const y = (t - .5) * 285 + side * 29 * Math.sin(x * .028 + phase + twist * t);
+            return side < 0 ? [x, y] : [y, x];
+          });
+        }
+      }
+    }
+  }
+
   function tintPrint(art, amount, progress = 0) {
     if (amount <= 0) return art;
     const fade = clamp((progress - .42) / .58, 0, 1);
     const late = fade * fade * (3 - 2 * fade);
     const detail = C.detailCollapse * late;
     const tone = C.toneCollapse * late;
-    const size = Math.min(art.c.width, Math.max(16, Math.round(240 * (1 - detail))));
+    const plateSize = engravedStyle() ? 480 : 240;
+    const size = Math.min(art.c.width, Math.max(16, Math.round(plateSize * (1 - detail))));
     const c = cv(size);
     const g = c.getContext('2d', { willReadFrequently: true });
     if (C.inkBands && detail > 0) {
@@ -380,6 +632,9 @@
     return {
       c,
       family: p.family,
+      parent: P5Hub.exhibition ? p : undefined,
+      generation: (p.generation ?? 0) + 1,
+      parentPosition: placements.get(p),
       bg: p.bg
     };
   }
@@ -523,6 +778,48 @@
       dy: (rnd() * 2 - 1) * cell * .5
     };
 
+    if (C.localSpread && source.parentPosition && u < .9) {
+      const parent = source.parentPosition;
+      const direction = between(0, TAU);
+      const distance = cell * between(.64, 1.27);
+      const pull = C.localSpread * (1 - u ** 5);
+      p.x = clamp(mix(p.x, parent.x + distance * Math.cos(direction), pull), margin, S - margin);
+      p.y = clamp(mix(p.y, parent.y + distance * Math.sin(direction), pull), margin, S - margin);
+      p.dx = (parent.x - p.x) * .65;
+      p.dy = (parent.y - p.y) * .65;
+    }
+    // Keep a window onto the first plate until the last impression of the run.
+    if (C.lastPrint && !survivor) {
+      p.x = S * between(.34, .66);
+      p.y = S * between(.34, .66);
+      p.size = cell * 1.36;
+      survivor = p;
+    } else if (survivor && finalPrints === slots.length + 1) {
+      p.x = survivor.x;
+      p.y = survivor.y;
+      p.size = survivor.size * 1.12;
+      p.a = survivor.a + .08;
+      p.last = true;
+    } else if (survivor) {
+      if (u === 1) {
+        p.x = mix(gridX, p.x, .52);
+        p.y = mix(gridY, p.y, .52);
+        p.size = Math.max(p.size, cell * 1.68);
+      }
+      const dx = p.x - survivor.x, dy = p.y - survivor.y;
+      const distance = Math.hypot(dx, dy);
+      const direction = Math.atan2(dy, dx);
+      const angle = direction - p.a;
+      const clearance = (p.size / 2 + cell * mix(Math.max(.39, C.survivorWindow), C.survivorWindow, u)) /
+        Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle)));
+      if (distance < clearance) {
+        p.x = survivor.x + clearance * Math.cos(direction);
+        p.y = survivor.y + clearance * Math.sin(direction);
+        p.dx *= .15;
+        p.dy *= .15;
+      }
+    }
+    if (C.localSpread) placements.set(art, { x: p.x, y: p.y });
     slots[id] = art;
 
     pending.push(p);
@@ -550,7 +847,11 @@
 
     g.globalAlpha = mix(.12, 1, e);
 
-    if (f < 1) {
+    if (engravedStyle()) {
+      g.shadowColor = 'rgba(22,12,8,' + (.24 + .19 * (1 - e)) + ')';
+      g.shadowBlur = (2.3 + 13 * (1 - e)) * pixelScale;
+      g.shadowOffsetY = (1.4 + 9 * (1 - e)) * pixelScale;
+    } else if (f < 1) {
       g.shadowColor = '#0009';
       g.shadowBlur = 12 * pixelScale;
       g.shadowOffsetY = 5 * pixelScale;
@@ -565,14 +866,25 @@
       s,
       s
     );
+    if (engravedStyle() && C.paperFinish) {
+      g.shadowColor = 'transparent';
+      g.lineWidth = .85;
+      g.strokeStyle = 'rgba(255,220,180,' + .27 * C.paperFinish + ')';
+      g.beginPath();
+      g.moveTo(-s / 2, s / 2);
+      g.lineTo(-s / 2, -s / 2);
+      g.lineTo(s / 2, -s / 2);
+      g.stroke();
+    }
 
     g.restore();
   }
 
-  let exhibitionStamps;
+  let exhibitionStamps, inspecting, chosen;
 
   function settleStamp() {
     const print = pending.shift();
+    if (!print.cued) lastImpression = { event: ++impressions, pan: print.x / S * 1.6 - .8, final: print.last };
     stamp(pc, print, 1);
     exhibitionStamps?.push(print);
   }
@@ -584,7 +896,11 @@
   function reset(seed) {
     rnd = rng(seed);
 
+    chosen = undefined;
     serial = 0;
+    placements = new WeakMap();
+    survivor = lastImpression = null;
+    impressions = 0;
 
     slots = Array(C.grid * C.grid).fill(null);
 
@@ -630,7 +946,7 @@
   function drawSnapshot(target, pixelScale) {
     target.fillStyle = BACKGROUND;
     target.fillRect(0, 0, S, S);
-    for (const print of exhibitionStamps) stamp(target, print, 1);
+    for (const print of exhibitionStamps) stamp(target, print, 1, pixelScale);
     drawPending(target, pixelScale);
   }
 
@@ -646,7 +962,7 @@
 
     if (finalGrid) shuffle();
 
-    for (let i = 0; i < slots.length; i++) {
+    for (let i = 0; i < slots.length + Number(C.lastPrint); i++) {
       spawn(1);
       settleStamp();
     }
@@ -672,7 +988,13 @@
       ['rotation', '初期旋轉角度（°）', 0, 45, 1]
     ],
     '多樣性與衰減': [
-      ['motifStyle', '原創圖樣', [['classic', '原作線圖'], ['cut', '挖孔剪紙'], ['score', '節拍譜記'], ['frond', '葉影標本'], ['curated', '波紋、輪花與葉影']]],
+      ['motifStyle', '原創圖樣', [['classic', '原作線圖'], ['cut', '挖孔剪紙'], ['score', '節拍譜記'], ['frond', '葉影標本'], ['curated', '波紋、輪花與葉影'], ['intaglio', '雙色銅版畫'], ['folio', '多樣雙色版畫']]],
+      ['localSpread', '沿母版擴散', 0, 1, .05],
+      ['lastPrint', '最後覆蓋首張原作'],
+      ['firstAccent', '首張銅版畫圓心色'],
+      ['survivorWindow', '末期保留原作區域', .1, .6, .01],
+      ['finalDelay', '最後覆蓋間隔（秒）', .1, 4, .05],
+      ['finalSoundLead', '最後覆蓋音提前（秒）', 0, .6, .01],
       ['novelty', '初期原創機率', 0, 1, .05],
       ['pressure', '流行回饋強度', 0, 6, .1],
       ['loss', '解析度保留比例', .4, 1, .01],
@@ -710,7 +1032,31 @@
     paper = cv(S);
     pc = paper.getContext('2d');
 
+    canvas.addEventListener('click', event => {
+      if (!inspecting) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = (event.clientX - rect.left) * S / rect.width;
+      const y = (event.clientY - rect.top) * S / rect.height;
+      chosen = exhibitionStamps.findLast(p => {
+        const c = Math.cos(p.a), s = Math.sin(p.a);
+        const dx = x - p.x, dy = y - p.y;
+        return Math.max(Math.abs(dx*c + dy*s), Math.abs(dy*c - dx*s)) <= p.size / 2;
+      })?.art;
+    });
     P5Hub.mount({
+      explore(action) {
+        inspecting = action !== 'close';
+        if (!inspecting) chosen = undefined;
+        if (action !== 'read') return;
+        const lineage = [];
+        let art = chosen ?? exhibitionStamps.at(-1)?.art;
+        while (art) {
+          lineage.unshift(art.c);
+          art = art.parent;
+        }
+        return { lineage, total: exhibitionStamps.length + pending.length, originals: serial,
+          families: new Set(slots.filter(Boolean).map(p => p.family)).size };
+      },
       canvas, settings: C, groups, reset, loop: true, score: true, drawSnapshot,
       integers: ['grid', 'minRes', 'inkBands'],
       setPaused: value => { paused = value; },
@@ -721,6 +1067,7 @@
   window.draw = () => {
     const seconds = Math.min(P5Hub.frameMillis(), 100) / 1000;
     const looping = C.loopMode !== 'off';
+    const finalCount = slots.length + Number(C.lastPrint);
 
     if (!paused) {
 
@@ -737,11 +1084,15 @@
       let n = 0;
 
       // 不斷產出新的作品
-      while (time >= next && n++ < 30 && (!looping || finalPrints < slots.length)) {
-
-        spawn(u);
-
-        next += 1 / rate;
+      while (time >= next && n++ < 30 && (!looping || finalPrints < finalCount)) {
+        if (C.lastPrint) {
+          const progress = Math.min(1, next / C.duration);
+          spawn(progress);
+          next += finalPrints === slots.length ? C.finalDelay : 1 / mix(C.startRate, C.endRate, progress ** 2);
+        } else {
+          spawn(u);
+          next += 1 / rate;
+        }
       }
 
       // 已完成動畫的作品永久覆蓋舊畫面
@@ -752,11 +1103,17 @@
 
         settleStamp();
       }
+      const covering = pending.find(print => print.last && !print.cued);
+      if (covering && C.finalSoundLead > 0 &&
+          time - covering.born >= Math.max(0, C.motion - C.finalSoundLead)) {
+        covering.cued = true;
+        lastImpression = { event: ++impressions, pan: 0, final: true, early: true };
+      }
     }
 
     render();
-    const complete = finalPrints >= slots.length && !pending.length;
-    P5Hub.score(time, Math.min(1, time / C.duration), complete ? 'hold' : '');
+    const complete = finalPrints >= finalCount && !pending.length;
+    P5Hub.score(time, Math.min(1, time / C.duration), complete ? 'hold' : '', undefined, lastImpression ?? {});
 
     const families = new Set(slots.filter(Boolean).map(p => p.family)).size;
     P5Hub.report(

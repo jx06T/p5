@@ -30,6 +30,9 @@
 
     roughness: 1,
     heightVariation: 0.6,
+    channels: 0,
+    coastline: 0,
+    coastDetail: 1,
 
     // 海平面
     landPercent: 18,
@@ -94,7 +97,7 @@
   let islandTint, edgeWidth, shoreMask, shoreContext, shoreImage, exposed, paintedWaterline;
   let coastHeight, coastWidth, coastTint, drownedPrint;
 
-  let elapsed, recorded, paused, currentSeed;
+  let elapsed, recorded, paused, currentSeed, landFraction;
 
   let showTrace = true;
   const clamp = (x, a, b) =>
@@ -150,6 +153,7 @@
 
     const peaks = [];
 
+    initialMask = lost = undefined;
     field = new Float32Array(G * G);
     islandTint = new Uint8Array(G * G);
     const tint = rng(seed ^ 0x9e2a13cf);
@@ -192,6 +196,7 @@
 
         x,
         y,
+        split: i < C.largeIslands ? C.channels : 0,
 
         rx: radius * (.7 + r() * .8),
 
@@ -234,7 +239,7 @@
 
         const q = C.roughness;
 
-        const wu = u + q * (
+        let wu = u + q * (
 
           .015 * Math.sin(
             u * freq[0] + v * 18 + ph[0]
@@ -245,7 +250,7 @@
           )
         );
 
-        const wv = v + q * (
+        let wv = v + q * (
 
           .016 * Math.sin(
             v * freq[1] - u * 21 + ph[2]
@@ -256,9 +261,17 @@
           )
         );
 
+        // Warp the terrain so the coastline and its recorded traces stay registered.
+        if (C.coastline) {
+          wu += C.coastline * (.0055 * Math.sin(121 * v + 48 * u + ph[0]) +
+            C.coastDetail * (.0022 * Math.sin(194 * u - 189 * v + ph[6]) + .0009 * Math.sin(386 * v + ph[2])));
+          wv += C.coastline * (.005 * Math.cos(128 * u - 43 * v + ph[4]) +
+            C.coastDetail * (.002 * Math.cos(231 * v + 134 * u + ph[7]) + .001 * Math.sin(402 * u + ph[1])));
+        }
         let h = 0;
         let strongest = 0;
         let localTint = 0;
+        let mixedTint = 0;
 
         for (const p of peaks) {
 
@@ -271,14 +284,23 @@
           const b =
             (-dx * p.sn + dy * p.cs) / p.ry;
 
-          const peakHeight = p.amp * Math.exp(-a * a - b * b);
+          let peakHeight = p.amp * Math.exp(-a * a - b * b);
+          if (p.split && Math.abs(a) < 4 && Math.abs(b) < 4) {
+            // The lower saddle between two summits disappears first.
+            const ridge = 1.26 * Math.exp(-1.8 * (a + .7) ** 2 - 1.15 * (b + .14) ** 2) +
+              1.12 * Math.exp(-2.3 * (a - .8) ** 2 - 1.75 * (b - .16) ** 2) +
+              .56 * Math.exp(-5 * (a + .13) ** 2 - 4 * (b - .77) ** 2);
+            peakHeight = mix(peakHeight, p.amp * ridge, p.split);
+          }
           h += peakHeight;
+          if (C.channels) mixedTint += p.tint * peakHeight;
           if (peakHeight > strongest) {
             strongest = peakHeight;
             localTint = p.tint;
           }
         }
 
+        if (C.channels && h > 0) localTint = Math.round(mixedTint / h);
         // 加入細部地形變化
         h += q * (
 
@@ -290,7 +312,7 @@
             u * 47 - v * freq[3] + ph[5]
           )
 
-          + .015 * Math.sin(
+          + .015 * C.coastDetail * Math.sin(
             u * 102 + v * 92 + ph[6]
           )
         );
@@ -503,6 +525,26 @@
   // 每幀連續更新陸地遮罩
   // =====================================
 
+  let layer = 'normal', initialMask, lost, initialArea, currentArea;
+  function originalCoast() {
+    if (initialMask) return;
+    initialMask = cv(mask.width, mask.height);
+    lost = cv(mask.width, mask.height);
+    const g = initialMask.getContext('2d');
+    const image = g.createImageData(mask.width, mask.height);
+    initialArea = 0;
+    for (let i = 0; i < coastHeight.length; i++) {
+      const dry = clamp(.5 + (coastHeight[i] - levels[0]) / coastWidth[i], 0, 1);
+      initialArea += dry;
+      const offset = i * 4;
+      image.data[offset] = 248;
+      image.data[offset + 1] = 218;
+      image.data[offset + 2] = 167;
+      image.data[offset + 3] = 255 * dry * dry * (3 - 2 * dry);
+    }
+    g.putImageData(image, 0, 0);
+  }
+
   function paintMask(h) {
 
     if (h === paintedWaterline) return;
@@ -511,14 +553,18 @@
 
     const shore = shoreImage.data;
     const guard = 1.15 + C.lineWidth * .65;
+    let area = 0;
     for (let i = 0; i < coastHeight.length; i++) {
       const relative = (coastHeight[i] - h) / coastWidth[i];
       const dry = clamp(.5 + relative, 0, 1);
       p[i * 4 + 3] = 255 * dry * dry * (3 - 2 * dry);
+      area += dry;
       const covered = clamp(guard + relative, 0, 1);
       shore[i * 4 + 3] = 255 * covered * covered * (3 - 2 * covered);
     }
 
+    currentArea = area;
+    landFraction = clamp(area * 100 / (coastHeight.length * C.landPercent), 0, 1);
     mc.putImageData(im, 0, 0);
     shoreContext.putImageData(shoreImage, 0, 0);
   }
@@ -722,7 +768,26 @@
       exposed.drawImage(history, 0, 0);
       maskTraces(exposed);
     }
-    paintScene(ctx, showTrace ? exposed.canvas : null, u);
+    if (layer === 'lost' || layer === 'memory') {
+      originalCoast();
+      const g = lost.getContext('2d');
+      g.clearRect(0, 0, lost.width, lost.height);
+      g.drawImage(initialMask, 0, 0);
+      g.globalCompositeOperation = 'destination-out';
+      g.drawImage(mask, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      if (layer === 'lost') {
+        ctx.fillStyle = C.sea;
+        ctx.fillRect(0, 0, S, S);
+      } else paintScene(ctx, exposed.canvas, u);
+      ctx.globalAlpha = layer === 'lost' ? 1 : .32;
+      ctx.drawImage(lost, 0, 0, S, S);
+      ctx.globalAlpha = 1;
+    } else if (layer === 'history') {
+      ctx.fillStyle = C.sea;
+      ctx.fillRect(0, 0, S, S);
+      ctx.drawImage(exposed.canvas, 0, 0);
+    } else paintScene(ctx, showTrace && layer !== 'land' ? exposed.canvas : null, u);
     P5Hub.report('水位 ' + Math.round(f * 100) + '% ｜ ' + elapsed.toFixed(1) + ' 秒', u);
   }
 
@@ -796,6 +861,9 @@
       ['islands', '島嶼核心數', 3, 55, 1],
       ['largeIslands', '特大島核心數', 0, 4, 1],
       ['largeScale', '特大島倍率', 1, 2.8, .05],
+      ['channels', '大島雙峰與陸橋', 0, 1, .05],
+      ['coastline', '細灣與岬角', 0, 1, .05],
+      ['coastDetail', '海岸微小細節比例', 0, 1, .05],
       ['size', '基準半徑（%）', 1, 10, .1],
       ['spread', '大小差異', 0, .9, .05],
       ['spacing', '嘗試最小間距（%）', 0, 22, 1],
@@ -871,6 +939,16 @@
     exposed = cv(S, S).getContext('2d');
 
     P5Hub.mount({
+      customView: () => layer !== 'normal',
+      explore(action, value) {
+        if (action === 'layer') layer = value;
+        if (action === 'close') layer = 'normal';
+        if (action === 'read') {
+          originalCoast();
+          return { remaining: currentArea / initialArea, progress: elapsed / C.duration,
+            traces: traceLevels.filter(level => level <= paintedWaterline).length };
+        }
+      },
       canvas, settings: C, groups, reset, seek, loop: true, score: true, drawSnapshot,
       integers: ['grid', 'islands', 'largeIslands', 'traces', 'majorEvery'],
       setPaused: value => { paused = value; },
@@ -898,7 +976,9 @@
     }
 
     render();
-    P5Hub.score(elapsed, elapsed / C.duration, elapsed >= C.duration ? 'hold' : '');
+    const event = [.8, .56, .34, .17, .065, .025].filter(fraction => landFraction < fraction).length;
+    P5Hub.score(elapsed, elapsed / C.duration, elapsed >= C.duration ? 'hold' : '', undefined,
+      { event, landFraction });
     P5Hub.cycle(elapsed >= C.duration, seconds, C.sea);
   };
 
