@@ -141,10 +141,18 @@
     return p.u < L + p.r || p.u > LOOP - p.r;
   }
 
+  function openingSweepSeconds() {
+    if (!startsFrontal || C.cleaningMode !== 'turnover') return C.cycleSeconds;
+    const lanes = Math.max(5, C.lanes);
+    const strokes = 2 * (2 * lanes - 2);
+    return Math.max(C.cycleSeconds, strokes * (C.sweepTime + C.returnTime));
+  }
+
   function frontState(action) {
-    const clean = elapsed + 1e-8 >= C.cycleSeconds;
-    // The camera alone is restricted during the first sweep. The same
-    // cleaner route and particles continue through both normal turnovers.
+    const firstSweep = openingSweepSeconds();
+    const clean = elapsed + 1e-8 >= firstSweep;
+    // The first round covers the whole face. Releasing the camera continues
+    // the same particle simulation into the two turnovers.
     if (action === 'reveal' && clean && frontal) {
       revealAt = elapsed;
       frontal = false;
@@ -152,8 +160,9 @@
     }
     const period = C.cleaningMode === 'turnover' ? turnoverPeriod() :
       C.cycleSeconds + (C.cleaningMode === 'alternate' ? C.travelSeconds : C.cleaningMode === 'flip' ? C.flipSeconds : 0);
-    const settled = revealAt != null && elapsed + 1e-8 >= period;
-    const complete = revealAt != null && elapsed + 1e-8 >= 2 * period;
+    const firstPeriod = period + firstSweep - C.cycleSeconds;
+    const settled = revealAt != null && elapsed + 1e-8 >= firstPeriod;
+    const complete = revealAt != null && elapsed + 1e-8 >= firstPeriod + period;
     const unique = new Set(P.map(p => p.id));
     return { clean, settled, complete, before: initialIds.size, after: P.length, front: P.filter(onFront).length,
       conserved: unique.size === P.length && unique.size === initialIds.size && P.every(p => initialIds.has(p.id)) };
@@ -282,7 +291,7 @@
   // 清理者的循環運動
   // =====================================
 
-  function worker(t, firstRow = 42, lastRow = L - 42) {
+  function worker(t, firstRow = 42, lastRow = L - 42, fullFace = false) {
 
     const cycle =
       C.sweepTime + C.returnTime;
@@ -293,16 +302,19 @@
     // 左右交替掃動
     const dir = k % 2 === 0 ? 1 : -1;
 
-    const lane =
-      Math.floor(k / 2) % C.lanes;
-
-    const nextLane =
-      (lane + 1) % C.lanes;
+    const lanes = fullFace ? Math.max(5, C.lanes) : C.lanes;
+    const rowCount = fullFace ? 2 * lanes - 2 : lanes;
+    const laneAt = i => {
+      const index = i % rowCount;
+      return index < lanes ? index : rowCount - index;
+    };
+    const lane = laneAt(Math.floor(k / 2));
+    const nextLane = laneAt(Math.floor(k / 2) + 1);
 
     const row = i =>
-      C.lanes === 1
+      lanes === 1
         ? (firstRow + lastRow) / 2
-        : mix(firstRow, lastRow, i / (C.lanes - 1));
+        : mix(firstRow, lastRow, i / (lanes - 1));
 
     const active = local < C.sweepTime;
 
@@ -356,10 +368,10 @@
     };
   }
 
-  function turnoverWorker(t, inverted) {
-    const start = C.turnoverSweepTop * L;
-    const end = C.turnoverSweepBottom * L;
-    return inverted ? worker(t, L - start, L - end) : worker(t, start, end);
+  function turnoverWorker(t, inverted, fullFace = false) {
+    const start = (fullFace ? .07 : C.turnoverSweepTop) * L;
+    const end = (fullFace ? .93 : C.turnoverSweepBottom) * L;
+    return inverted ? worker(t, L - start, L - end, fullFace) : worker(t, start, end, fullFace);
   }
 
   function turnoverPeriod() {
@@ -369,15 +381,20 @@
   }
 
   function turnoverRoute(t) {
-    const aimAt = C.cycleSeconds;
+    const standardPeriod = turnoverPeriod();
+    const firstSweep = openingSweepSeconds();
+    const extra = firstSweep - C.cycleSeconds;
+    const opening = startsFrontal && t < standardPeriod + extra;
+    const period = opening ? standardPeriod + extra : standardPeriod;
+    const aimAt = opening ? firstSweep : C.cycleSeconds;
     const flipAt = aimAt + C.alignSeconds;
     const dropAt = flipAt + C.flipSeconds;
     const travelAt = dropAt + C.dropSeconds;
     const appears = C.turnoverArrival === 'appear';
     const appearanceWindow = Math.max(C.dropSeconds, C.turnoverAppearSeconds);
-    const period = turnoverPeriod();
-    const cycle = Math.floor(t / period);
-    const age = t - cycle * period;
+    const routeTime = opening ? t : t - extra;
+    const cycle = Math.floor(routeTime / period);
+    const age = routeTime - cycle * period;
     const parity = cycle % 2;
     const face = parity * 2;
     const pitch = parity * Math.PI;
@@ -392,7 +409,7 @@
     // Ease around the head-on cleaning view without changing the lap or flip timing.
     const cameraYaw = FRONT_YAW + orbit - C.turnoverFrontSlowdown / 100 * Math.sin(orbit);
     if (age < aimAt) {
-      const disc = turnoverWorker(sweepLead + age, parity);
+      const disc = turnoverWorker(sweepLead + age, parity, opening);
       const nextPush = (disc.stroke + 1) * (C.sweepTime + C.returnTime) + SWEEP_AUDIO_POINT * C.sweepTime;
       const echoToFlip = nextPush >= sweepLead + aimAt ? flipAt - age : 0;
       return { ...disc, u: face * L + disc.x, face, flip: pitch,
@@ -401,10 +418,10 @@
 
     if (age < flipAt) {
       const q = (age - aimAt) / C.alignSeconds;
-      const disc = turnoverWorker(sweepLead + aimAt + C.alignSeconds * (q - q * q / 2), parity);
+      const disc = turnoverWorker(sweepLead + aimAt + C.alignSeconds * (q - q * q / 2), parity, opening);
       return { ...disc, u: face * L + disc.x, face, flip: pitch, cameraYaw, stage: 'align' };
     }
-    const start = turnoverWorker(sweepLead + aimAt + C.alignSeconds / 2, parity);
+    const start = turnoverWorker(sweepLead + aimAt + C.alignSeconds / 2, parity, opening);
     const turn = Math.PI * ease(clamp((age - flipAt) / C.flipSeconds, 0, 1));
     const transition = { ...start, face, cameraYaw, active: false, transition: true, flip: pitch + turn };
     if (appears) {
@@ -593,7 +610,7 @@
 
   function physics() {
 
-    if (frontal && elapsed + 1e-8 >= C.cycleSeconds) return;
+    if (frontal && elapsed + 1e-8 >= openingSweepSeconds()) return;
     const previous = cleaner;
     const previousFace = cleaningFace;
     elapsed += DT;
@@ -602,6 +619,10 @@
     cleaningFace = cleaner.face;
 
     const w = cleaner;
+    // The initial clean covers the full face and suppresses return currents
+    // through alignment. Particles still leave by normal pushes and collisions.
+    const opening = startsFrontal && C.cleaningMode === 'turnover' && elapsed < openingSweepSeconds() + C.alignSeconds;
+    const sweepWidth = opening ? Math.max(C.sweepWidth, 180) : C.sweepWidth;
     const growing = w.stage === 'appear';
     const contactScale = growing ? mix(.38, 1, w.displayScale) : 1;
     const pushStrength = growing ? mix(.28, 1, w.displayScale) : 1;
@@ -616,6 +637,7 @@
     let sliding = 0;
 
     for (const p of P) {
+      const returningFragment = p.returning && !opening;
       const f = Math.floor(p.u / L);
       const x = p.u - f * L;
       const role = (f - cleaningFace + 4) % 4;
@@ -640,7 +662,7 @@
           const dx = x - pushX;
           const dy = p.v - w.y;
           const reachX = C.ballRadius * contactScale + p.r;
-          const reachY = C.sweepWidth / 2 * contactScale + p.r;
+          const reachY = sweepWidth / 2 * contactScale + p.r;
           const q = (dx / reachX) ** 2 + (dy / reachY) ** 2;
 
           // 清理圓盤向外移動時，近處碎片沿掃動方向被推開。
@@ -665,12 +687,12 @@
         const side = role === 1 ? 1 : -1;
 
         tx = side * (
-          p.returning
+          returningFragment
             ? -C.returnSpeed
             : C.transferSpeed
         );
 
-        if (!p.returning && p.parking < C.sideRetention) {
+        if (!returningFragment && p.parking < C.sideRetention) {
           tx = clamp((H - x) * .53, -C.transferSpeed, C.transferSpeed);
           ty = depositVelocity(p, C.gravity * .58, down);
         } else {
@@ -683,7 +705,7 @@
 
       } else {
 
-        tx = p.returning
+        tx = returningFragment
 
           ? (
               x < H
@@ -1571,7 +1593,7 @@
     }
 
     render();
-    if (frontal && !P5Hub.story && elapsed + 1e-8 >= C.cycleSeconds && !paused) P5Hub.frontDone();
+    if (frontal && !P5Hub.story && elapsed + 1e-8 >= openingSweepSeconds() && !paused) P5Hub.frontDone();
   };
 
 })();
