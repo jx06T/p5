@@ -15,6 +15,7 @@
   const storageKey = work && 'p5-hub:v1:settings:' + work.id;
   const exporting = query.get('export') === '1';
   const steppedExport = exporting && query.get('step') === '1';
+  const comparing = steppedExport && query.get('compare') === '1';
   const exhibition = query.get('exhibition') === '1';
   const loopDefaults = { loopMode: 'off', loopHold: 1.2, loopFade: .65 };
   const loopFields = [
@@ -44,7 +45,7 @@
   let previewFrozen = false;
   let frameMillis, scoreState, loopEnded;
   let renderedSeed, exhibitionFade, exhibitionTime;
-  let exhibitionAutoSeed = true, touring = false;
+  let exhibitionAutoSeed = true;
   let exhibitionSnapshotOpen = false;
 
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -71,19 +72,7 @@
   }
 
   function applyValues(values) {
-    for (const field of fields) {
-      const value = values?.[field.id];
-      if (field.type === 'checkbox' && typeof value === 'boolean') {
-        sketch.settings[field.id] = value;
-      } else if (field.type === 'select' && field.options.some(([key]) => key === value)) {
-        sketch.settings[field.id] = value;
-      } else if (field.type === 'color' && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) {
-        sketch.settings[field.id] = value;
-      } else if (field.type === 'number' && Number.isFinite(value)) {
-        const limited = clamp(value, field.min, field.max);
-        sketch.settings[field.id] = sketch.integers?.includes(field.id) ? Math.round(limited) : limited;
-      }
-    }
+    Object.assign(sketch.settings, P5HubResolveValues(sketch.settings, fields, values, sketch.integers ?? []));
     sketch.validate?.();
   }
 
@@ -102,7 +91,7 @@
     notify('pause', { paused });
   }
 
-  function restart(command, values, inputSeed) {
+  function restart(command, values, inputSeed, request) {
     const requestedSeed = P5HubParseSeed(inputSeed);
     switch (command) {
       case 'load-preset':
@@ -129,9 +118,35 @@
     }
     sketch.reset(seed);
     loopElapsed = 0;
+    if (request && previewFrozen) {
+      frameMillis = 0;
+      try { window.redraw?.(); } finally { frameMillis = undefined; }
+    }
     setPaused(false);
-    notify('settings', { ...state(), command });
+    notify('settings', { ...state(), command, request });
     saveSettings();
+  }
+
+  function applyWithRecovery(data) {
+    const previous = { values: { ...sketch.settings }, seed, seedOverride, paused };
+    try {
+      restart(data.command, data.values, data.seed, data.request);
+    } catch (error) {
+      console.error(error);
+      Object.assign(sketch.settings, previous.values);
+      seed = previous.seed;
+      seedOverride = previous.seedOverride;
+      paused = previous.paused;
+      try {
+        sketch.reset(seed);
+        sketch.setPaused?.(paused);
+        loopElapsed = 0;
+      } catch (recoveryError) {
+        console.error(recoveryError);
+        notify('error', { text: '作品無法恢復，請重新載入。' });
+      }
+      notify(data.command === 'load-preset' ? 'preset-error' : 'apply-error', { request: data.request });
+    }
   }
 
   function layout() {
@@ -175,6 +190,8 @@
     if (exporting) {
       if (data.command === 'start-export') {
         stopAtLoop = Boolean(data.stopAtLoop);
+        loopElapsed = 0;
+        loopEnded = false;
         scoreListening = Boolean(data.audio);
         applyValues(data.values);
         seed = P5HubParseSeed(data.seed) ?? seed;
@@ -192,7 +209,7 @@
       case 'exhibition-auto-seed':
         if (exhibition) {
           exhibitionAutoSeed = Boolean(data.enabled);
-          touring = Boolean(data.touring);
+
           loopElapsed = 0;
         }
         break;
@@ -215,14 +232,9 @@
         download();
         break;
       case 'load-preset':
-        try {
-          restart(data.command, data.values, data.seed);
-        } catch (error) {
-          console.error(error);
-          notify('preset-error');
-        }
-        break;
       case 'apply':
+        applyWithRecovery(data);
+        break;
       case 'new-seed':
       case 'preset-seed':
       case 'defaults':
@@ -239,6 +251,12 @@
   window.P5Hub = {
     variant: work?.variant,
     exhibition,
+    frontOnly: exhibition && query.get('front') === '1',
+    story: steppedExport && query.has('story'),
+    get finishingExport() { return exporting && stopAtLoop; },
+    scene(action, value) {
+      if (this.story) return sketch.scene?.(action, value);
+    },
     explore(action, value) {
       if (!exhibition || exporting || exhibitionSnapshotOpen) return;
       return sketch?.explore?.(action, value);
@@ -297,7 +315,7 @@
       );
       const presetId = query.get('preset');
       const builtIn = window.P5ArtStyles?.[work.id]?.find(preset => preset.id === presetId);
-      const saved = builtIn ?? loadSettings();
+      const saved = comparing ? {} : builtIn ?? loadSettings();
       seed = seedOverride ?? P5HubParseSeed(saved.seed) ?? freshSeed();
       applyValues(saved.values);
       if (exhibition && sketch.loop) {
@@ -306,23 +324,28 @@
       sketch.reset(seed);
       canvas = sketch.canvas;
       canvas.classList.add('hub-canvas');
+      if (exhibition && !exporting) canvas.style.touchAction = 'pan-y';
       stage.prepend(canvas);
       loading.hidden = true;
       layout();
       if (exporting) setPaused(true);
+      if (this.story) { window.noLoop(); setPaused(false); }
+      if (comparing) window.noLoop();
       notify('ready', {
-        ...state(), fields, presetId: builtIn?.id,
+        ...state(), fields, defaults, integers: sketch.integers ?? [], presetId: builtIn?.id,
         width: canvas.width, height: canvas.height,
         actions: sketch.actions?.map(({ id, label, hidden }) => ({ id, label, hidden })) ?? [],
         seek: Boolean(sketch.seek)
       });
       if (!builtIn && seedOverride === undefined) saveSettings();
     },
+    frontDone() { notify('front-done'); setPaused(true); },
     pause: setPaused,
     frameMillis: () => frameMillis ?? window.deltaTime,
     cycle(complete, seconds, background) {
       const { loopMode, loopHold, loopFade } = sketch.settings;
-      if (loopMode === 'off' || exhibition && !exhibitionAutoSeed) return;
+      if (this.story || comparing) { loopEnded = complete; return; }
+      if (!stopAtLoop && (loopMode === 'off' || exhibition && !exhibitionAutoSeed)) return;
       if (!complete) {
         loopElapsed = 0;
         return;
@@ -346,11 +369,6 @@
       }
       if (loopElapsed < loopHold + loopFade + .25) return;
       loopElapsed = 0;
-      if (touring) {
-        notify('tour-end');
-        exhibitionAutoSeed = false;
-        return;
-      }
       if (loopMode === 'new') seed = seedOverride = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       sketch.reset(seed);
       if (loopMode === 'new' && !exporting) {
@@ -408,6 +426,78 @@
         return { score: scoreState, done: loopEnded === true };
       } finally {
         frameMillis = undefined;
+      }
+    };
+  }
+
+  if (comparing) {
+    // Each preview advances on the same deterministic clock. Resetting or
+    // seeking here never persists any settings or changes the Studio sketch.
+    let comparisonFrame = 0;
+    let comparisonSettings;
+    let comparisonSeed;
+    const checkpoints = new Map();
+    const fps = 60;
+
+    function resetComparison() {
+      Object.assign(sketch.settings, defaults);
+      applyValues(comparisonSettings);
+      seed = comparisonSeed;
+      sketch.reset(seed);
+      loopElapsed = 0;
+      loopEnded = false;
+      comparisonFrame = 0;
+      setPaused(false);
+      window.noLoop();
+      sketch.compareStep?.(0);
+    }
+
+    window.P5HubComparison = {
+      reset(values, value) {
+        if (!canvas || !(sketch.compareSeek || sketch.compareStep)) {
+          throw new Error('This sketch has no comparison timeline');
+        }
+        comparisonSeed = P5HubParseSeed(value);
+        if (comparisonSeed === undefined) throw new Error('Invalid comparison seed');
+        comparisonSettings = { ...values };
+        checkpoints.clear();
+        resetComparison();
+        if (sketch.compareCapture) checkpoints.set(0, sketch.compareCapture());
+      },
+      advance(seconds, budget = 8) {
+        if (!Number.isFinite(seconds) || seconds < 0 || !comparisonSettings) {
+          throw new Error('Invalid comparison time');
+        }
+        if (sketch.compareSeek) {
+          sketch.compareSeek(seconds);
+          return { done: true, time: seconds };
+        }
+        const targetFrame = Math.round(seconds * fps);
+        if (sketch.compareRestore) {
+          let nearest = 0;
+          for (const frame of checkpoints.keys()) {
+            if (frame <= targetFrame && frame > nearest) nearest = frame;
+          }
+          if (targetFrame < comparisonFrame || nearest > comparisonFrame) {
+            sketch.compareRestore(checkpoints.get(nearest));
+            comparisonFrame = nearest;
+          }
+        } else if (targetFrame < comparisonFrame) resetComparison();
+        // Yield between short batches when a user scrubs a stateful animation.
+        const deadline = performance.now() + clamp(budget, 4, 40);
+        let steps = 0;
+        while (comparisonFrame < targetFrame && (steps === 0 || performance.now() < deadline) && steps < 120) {
+          sketch.compareStep(1 / fps);
+          comparisonFrame++;
+          if (sketch.compareCapture && comparisonFrame % (2 * fps) === 0 && !checkpoints.has(comparisonFrame)) {
+            checkpoints.set(comparisonFrame, sketch.compareCapture());
+          }
+          steps++;
+        }
+        return { done: comparisonFrame === targetFrame, time: comparisonFrame / fps };
+      },
+      draw() {
+        return window.P5HubRenderFrame(0);
       }
     };
   }
@@ -470,9 +560,16 @@
   stage.addEventListener('pointerup', event => {
     if (!presenting || event.pointerType !== 'touch' || !touchStart) return;
     const now = performance.now();
-    const tap = now - touchStart.time < 350 &&
-      Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) < 15;
+    const start = touchStart;
+    const tap = now - start.time < 350 &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) < 15;
     touchStart = undefined;
+    if (exhibition && !exporting && canvas.style.touchAction !== 'none' && Math.abs(event.clientX - start.x) > 54 &&
+        Math.abs(event.clientY - start.y) < Math.abs(event.clientX - start.x) * .6) {
+      notify('shortcut', { command: event.clientX < start.x ? 'step-forward' : 'step-back' });
+      lastTap = 0;
+      return;
+    }
     if (!tap) return;
     if (lastTap && now - lastTap < 420) notify('shortcut', { command: 'escape' });
     lastTap = now;

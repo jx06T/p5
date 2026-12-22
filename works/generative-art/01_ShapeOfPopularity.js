@@ -896,6 +896,7 @@
   function reset(seed) {
     rnd = rng(seed);
 
+    if (P5Hub.story) C.startRate = 1.1;
     chosen = undefined;
     serial = 0;
     placements = new WeakMap();
@@ -1044,6 +1045,7 @@
       })?.art;
     });
     P5Hub.mount({
+      scene() { return { prints: exhibitionStamps.length }; },
       explore(action) {
         inspecting = action !== 'close';
         if (!inspecting) chosen = undefined;
@@ -1058,15 +1060,15 @@
           families: new Set(slots.filter(Boolean).map(p => p.family)).size };
       },
       canvas, settings: C, groups, reset, loop: true, score: true, drawSnapshot,
+      compareStep: advance,
       integers: ['grid', 'minRes', 'inkBands'],
       setPaused: value => { paused = value; },
       actions: [{ id: 'finish', label: '最終畫面', run: finish }]
     });
   };
 
-  window.draw = () => {
-    const seconds = Math.min(P5Hub.frameMillis(), 100) / 1000;
-    const looping = C.loopMode !== 'off';
+  function advance(seconds) {
+    const looping = C.loopMode !== 'off' || P5Hub.finishingExport;
     const finalCount = slots.length + Number(C.lastPrint);
 
     if (!paused) {
@@ -1111,7 +1113,13 @@
       }
     }
 
+  }
+
+  window.draw = () => {
+    const seconds = Math.min(P5Hub.frameMillis(), 100) / 1000;
+    advance(seconds);
     render();
+    const finalCount = slots.length + Number(C.lastPrint);
     const complete = finalPrints >= finalCount && !pending.length;
     P5Hub.score(time, Math.min(1, time / C.duration), complete ? 'hold' : '', undefined, lastImpression ?? {});
 

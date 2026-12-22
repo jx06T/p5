@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../../p5/">
+<title>慣性 · 分鏡（開發中）</title>
+<link rel="stylesheet" href="exhibition.css">
+<template id="editor-resources">
+<link rel="stylesheet" href="inertia.css">
+<link rel="stylesheet" href="story-editor.css">
+<script src="works.js" defer></script>
+<script src="score.js" defer></script>
+<script src="scenes.js" defer></script>
+<script src="inertia.js" defer></script>
+<script src="explore.js" defer></script>
+<script src="story-editor.js" defer></script>
+</template>
+</head>
+<body>
+<main class="gallery about">
+<div class="mast"><a href="../studio/">← Studio</a><a href="../">展覽</a></div>
+<h1>分鏡</h1>
+<p>［開發中］</p>
+</main>
+<template id="editor-content">
+<header class="bar"><a href="../studio/">← Studio</a><strong>慣性　／　分鏡</strong><select id="piece" aria-label="作品"></select>
+<button id="preview">試映全篇</button><button id="short">04 從清理開始</button><a href="../">展覽 ↗</a></header>
+<main class="editor">
+<section><h2>分鏡順序</h2><p>可拖曳調整。依賴生成狀態的幕會鎖定先後。</p>
+<div id="list"></div>
+<div class="bar"><button id="up">↑ 上移</button><button id="down">↓ 下移</button></div>
+</section>
+<section>
+<div class="bar"><h2 id="title"></h2><button id="single">單幕預覽</button></div>
+<form id="fields"></form>
+<div class="bar"><button id="save">儲存並套用</button><button id="undo">讀取已存</button><button id="default">載入原稿</button></div>
+<p id="feedback" role="status"></p>
+<p>試映使用目前草稿。儲存只套用至本機瀏覽器的展覽。單幕試映會準備必要畫面，04 揭露仍須完成清理與作答。</p>
+</section>
+<section><h2>機制探索</h2>
+<iframe id="viewer" title="工作室作品"></iframe>
+<div class="bar"><button id="pause">暫停／繼續</button><button id="seed">換種子</button></div>
+<div id="lab"></div>
+<details id="method"><summary>生成及聲音</summary><p></p><p id="sound-note"></p></details>
+</section>
+</main>
+<dialog id="experience" aria-label="試映"></dialog>
+</template>
+</body></html>

@@ -2,13 +2,15 @@
 
 (() => {
   const byId = id => document.getElementById(id);
-  const dialog = byId('video-export');
   const form = byId('video-form');
   const widthField = byId('video-width');
   const heightField = byId('video-height');
   const durationField = byId('video-duration');
   const fpsField = byId('video-fps');
   const audioField = byId('video-audio');
+  const seedField = byId('video-seed');
+  const currentSeedField = byId('video-current-seed');
+  const endField = byId('video-end');
   const start = byId('video-start');
   const batch = byId('video-batch');
   const cancel = byId('video-cancel');
@@ -30,10 +32,56 @@
   }
 
   function setBusy(busy) {
-    for (const field of [widthField, heightField, durationField, fpsField, audioField, start, batch]) {
+    for (const field of [widthField, heightField, durationField, fpsField, audioField, seedField,
+      currentSeedField, endField, start, batch, byId('video-close')]) {
       field.disabled = busy;
     }
     cancel.hidden = progress.hidden = !busy;
+    if (!busy) reflectOptions();
+  }
+
+  function reflectOptions() {
+    if (!selection || session) return;
+    if (!selection.canFinish && endField.value === 'finish') endField.value = 'seconds';
+    endField.querySelector('option[value="finish"]').disabled = !selection.canFinish;
+    const finish = endField.value === 'finish';
+    byId('video-duration-wrap').hidden = finish;
+    durationField.disabled = finish;
+    seedField.disabled = currentSeedField.checked;
+    if (currentSeedField.checked) seedField.value = selection.seed;
+    byId('video-end-help').textContent = finish ? '錄至第一輪完成及定格停留，尚未進入下一輪。' :
+      selection.canFinish ? '由指定種子從頭錄製，請留在此分頁。' : '持續生成的作品請指定錄製秒數。';
+  }
+
+  function defaultDuration(snapshot) {
+    return snapshot.values.duration ?? (snapshot.id.startsWith('nowhere-away') ? 95 : 30);
+  }
+
+  function updateSource(snapshot, initialize = false) {
+    if (!snapshot || session) return;
+    const previous = selection;
+    const newWork = previous?.id !== snapshot.id;
+    selection = snapshot;
+    byId('video-source').textContent = '錄製目前預覽 · ' + snapshot.name;
+    const audio = Boolean(snapshot.values.soundtrack);
+    byId('video-audio-wrap').hidden = !audio;
+    audioField.disabled = !audio;
+    if (initialize || newWork || !previous) {
+      widthField.value = audio ? 1024 : Math.round(snapshot.width / 2) * 2;
+      heightField.value = audio ? 1024 : Math.round(snapshot.height / 2) * 2;
+      durationField.value = defaultDuration(snapshot);
+      fpsField.value = audio ? '60' : '30';
+      audioField.checked = audio;
+      currentSeedField.checked = true;
+      endField.value = 'seconds';
+      status.textContent = '實際幀率依裝置效能而定。批次錄製使用原定稿的指定種子。';
+    } else if (durationField.valueAsNumber === defaultDuration(previous)) {
+      durationField.value = defaultDuration(snapshot);
+    }
+    if (!audio) audioField.checked = false;
+    else if (!previous?.values.soundtrack) audioField.checked = true;
+    start.disabled = batch.disabled = false;
+    reflectOptions();
   }
 
   function closeJob() {
@@ -80,7 +128,7 @@
     link.download = name + '-' + current.seed + '.' + extension;
     link.textContent = session.batch ?
       current.preset + ' · 種子 ' + current.seed + ' · ' + extension.toUpperCase() :
-      '下載 ' + extension.toUpperCase();
+      '下載 ' + extension.toUpperCase() + ' · Seed ' + current.seed;
     link.hidden = false;
   }
 
@@ -95,6 +143,7 @@
     const drawWidth = source.width * scale, drawHeight = source.height * scale;
     const left = (width - drawWidth) / 2, top = (height - drawHeight) / 2;
     const draw = () => context.drawImage(source, left, top, drawWidth, drawHeight);
+    current.draw = draw;
 
     context.imageSmoothingQuality = 'high';
     draw();
@@ -129,19 +178,18 @@
     let lastFrame = -1;
     function frame(now) {
       if (job !== current || current.recorder.state !== 'recording') return;
-      const elapsed = Math.min(current.duration, Math.max(0, (now - started) / 1000));
+      const elapsed = Math.max(0, (now - started) / 1000);
       const frameNumber = Math.floor(elapsed * fps);
       if (frameNumber > lastFrame) {
         draw();
         lastFrame = frameNumber;
       }
-      progress.value = elapsed / current.duration;
+      progress.value = Math.min(current.stopAtLoop ? .99 : 1, elapsed / current.duration);
       const prefix = session.batch ? current.preset + '（' + session.index + ' / 4）' : '';
       const duration = current.stopAtLoop ? '，錄至首輪結尾' : ' / ' + current.duration + ' 秒';
       const message = prefix + '錄製中 ' + elapsed.toFixed(1) + duration;
       if (status.textContent !== message) status.textContent = message;
-      if (elapsed < current.duration) current.frame = requestAnimationFrame(frame);
-      else if (current.stopAtLoop) end('首輪錄製逾時。已完成的影片仍可下載。');
+      if (current.stopAtLoop || elapsed < current.duration) current.frame = requestAnimationFrame(frame);
       else current.recorder.stop();
     }
     current.recorder.start(1000);
@@ -198,7 +246,12 @@
         }
         break;
       case 'export-finished':
-        if (current.recorder?.state === 'recording') current.recorder.stop();
+        if (current.recorder?.state === 'recording') {
+          current.draw?.();
+          requestAnimationFrame(() => {
+            if (job === current && current.recorder.state === 'recording') current.recorder.stop();
+          });
+        }
         break;
       case 'score':
         current.score?.update(event.data);
@@ -217,7 +270,9 @@
       status.textContent = '總像素數上限為 8,294,400。';
       return;
     }
-    const audio = isBatch || audioField.checked;
+    if (!isBatch && !currentSeedField.checked && !seedField.reportValidity()) return;
+    if (!isBatch && endField.value === 'seconds' && !durationField.reportValidity()) return;
+    const audio = isBatch || (!audioField.disabled && audioField.checked);
     const formats = audio ?
       ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'] :
       ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
@@ -226,7 +281,14 @@
       status.textContent = '這個瀏覽器目前無法錄製畫布。';
       return;
     }
-    const clips = isBatch ? P5HubVideoBatch : [{ ...selection, duration: durationField.valueAsNumber }];
+    const stopAtLoop = !isBatch && endField.value === 'finish' && selection.canFinish;
+    const seed = currentSeedField.checked ? selection.seed : P5HubParseSeed(seedField.value);
+    if (!isBatch && seed === undefined) {
+      status.textContent = '種子需為 0 至 4294967295 的整數。';
+      return;
+    }
+    const duration = stopAtLoop ? estimateFinish(selection) : durationField.valueAsNumber;
+    const clips = isBatch ? P5HubVideoBatch : [{ ...selection, seed, duration, stopAtLoop }];
     clearDownloads();
     const current = session = { index: 0, batch: isBatch, clips, width, height, fps, mime };
     setBusy(true);
@@ -243,6 +305,14 @@
     }
   }
 
+  function estimateFinish(snapshot) {
+    const values = snapshot.values;
+    const tail = snapshot.id === 'shape-of-popularity' ?
+      (values.grid ** 2 + Number(Boolean(values.lastPrint))) / Math.max(.2, values.endRate) +
+      values.motion + values.finalDelay : 0;
+    return Math.max(1, defaultDuration(snapshot) + tail + (values.loopHold ?? 0));
+  }
+
   form.addEventListener('submit', event => {
     event.preventDefault();
     begin(false);
@@ -251,28 +321,16 @@
   cancel.addEventListener('click', () => {
     if (session) end('已取消錄製。已完成的影片仍可下載。');
   });
-  byId('video-close').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => {
-    if (session) end('');
-    clearDownloads();
-  });
+  currentSeedField.addEventListener('change', reflectOptions);
+  endField.addEventListener('change', reflectOptions);
   document.addEventListener('visibilitychange', () => {
     if (session && document.hidden) end('已停止錄製。請留在此分頁重試。');
   });
 
   window.P5HubVideo = {
     open(snapshot) {
-      selection = snapshot;
-      const audio = Boolean(snapshot.values.soundtrack);
-      widthField.value = audio ? 1024 : Math.round(snapshot.width / 2) * 2;
-      heightField.value = audio ? 1024 : Math.round(snapshot.height / 2) * 2;
-      durationField.value = snapshot.values.duration ?? 30;
-      fpsField.value = audio ? '60' : '30';
-      audioField.checked = audio;
-      byId('video-audio-wrap').hidden = !audio;
-      status.textContent = '批次錄製會使用指定種子。前三件錄到首輪結尾，04S 錄 95 秒。';
-      clearDownloads();
-      dialog.showModal();
-    }
+      updateSource(snapshot, !selection);
+    },
+    update(snapshot) { updateSource(snapshot); }
   };
 })();

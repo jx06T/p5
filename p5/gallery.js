@@ -3,14 +3,22 @@ document.body.insertAdjacentHTML('afterbegin', `
   <main id="gallery" class="gallery">
     <header class="gallery-header">
       <div class="mast"><span>GENERATIVE ART　/　2026</span>
-          <nav><a href="../about/">關於展覽</a><button id="collection">收藏 <span id="saved-count"></span></button><a href="../studio/">Studio ↗</a></nav>
+          <nav><a href="../about/">關於展覽</a><button id="collection">收藏 <span id="saved-count"></span></button><a class="external-link" href="../studio/" target="_blank" rel="noopener noreferrer" aria-label="Studio（開新分頁）">Studio <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a></nav>
         </div>
-        <div class="heading"><div><h1>消失的尺度</h1><p lang="en">Measures of Disappearance</p></div>
-        <button class="pill" id="tour-start">▷　連續觀展</button></div>
+        <div class="heading"><div><h1>慣性</h1><p lang="en">Inertia</p></div>
+        </div>
     </header>
-    <nav id="works" class="works" aria-label="四件參展作品"></nav>
+    <nav id="works" class="works" aria-label="四件參展作品"><div id="works-track" class="works-track"></div></nav>
+    <div class="gallery-controls" role="group" aria-label="展覽切換">
+      <div class="gallery-pagination" id="gallery-pagination" aria-label="選擇作品"></div>
+      <div class="gallery-navigation">
+        <button id="gallery-prev" type="button" aria-label="上一件" title="上一件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+        <button id="gallery-auto" type="button" aria-label="暫停自動播放" title="暫停自動播放" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="gallery-pause-icon" d="M9 6v12m6-12v12"/><path class="gallery-play-icon" d="m9 5 11 7-11 7z"/></svg></button>
+        <button id="gallery-next" type="button" aria-label="下一件" title="下一件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+      </div>
+    </div>
     <noscript>請開啟 JavaScript 觀看展覽。</noscript>
-    <footer><span>01 — 04　／　生成藝術展</span><span>藍翊庭</span></footer>
+    <footer><span>01 — 04　／　生成藝術展</span><span>jx06t</span></footer>
     <dialog id="shelf"><form method="dialog"><button>關閉 ×</button></form><h2>我的收藏</h2>
       <p>保存在這個瀏覽器中。選擇縮圖可用相同種子重新觀看。</p><div id="saved"></div></dialog>
   </main>
@@ -69,34 +77,27 @@ document.body.insertAdjacentHTML('afterbegin', `
       <div class="screen-slot">
         <div id="screen" class="screen">
           <iframe id="viewer" title="作品動畫" tabindex="-1"></iframe>
-          <div id="interlude" hidden></div>
+
           <p id="loading" class="loading glass" role="status">作品載入中…</p>
         </div>
       </div>
       <article id="statement" class="glass statement" aria-labelledby="work-title">
-        <div class="meta"><span id="number"></span><button id="tour"></button></div>
-        <label id="tour-options" hidden>連續觀展時，04 播放
-          <select id="tour-duration"><option value="45">45 秒</option><option value="95" selected>95 秒</option><option value="180">180 秒</option></select>
-        </label>
+        <div class="meta"><span id="number"></span><button id="heart" disabled>♡ 收藏</button></div>
         <header>
           <p id="work-english" class="work-english" lang="en"></p>
           <h1 id="work-title" tabindex="-1"></h1>
           <p id="theme" class="theme"></p>
         </header>
-        <div class="meta"><span id="seed"></span><button id="heart" title="收藏此版本與種子，重新觀看時從頭開始" disabled>♡ 收藏</button></div>
-        <div class="tabs" role="group" aria-label="作品資訊"><button id="intro" aria-pressed="true">創作理念</button><button id="explore" disabled aria-pressed="false">探索模式</button></div>
-        <div id="essay" class="concept">
-          
-          <p id="concept"></p>
-        </div>
-        <div id="lab" hidden></div>
-        <details id="method"><summary>生成原理</summary><p></p></details>
-        <details><summary>關於聲音</summary><p id="sound-note"></p>
-        <label>音量 <input type="range" id="volume" min="0" max="100"></label></details>
+        <div class="concept"><p id="concept"></p></div>
+        <button class="pill" id="enter" disabled>開始沉浸體驗　↗</button>
+        <details id="method"><summary>作品說明與資料來源</summary><div id="research"></div>
+          <span id="seed"></span>
+          <label>音量 <input type="range" id="volume" min="0" max="100"></label></details>
         <nav class="meta"><a href="../" id="prev">← 上一件</a><a href="../" id="next">下一件 →</a></nav>
         <p id="sound-status" class="sound-status" role="status" hidden></p>
       </article>
     </div>
+    <dialog id="experience" aria-label="沉浸體驗"></dialog>
     <dialog id="share-dialog" class="glass" aria-labelledby="share-title">
       <h2 id="share-title">截圖分享</h2>
       <select id="format" aria-label="輸出格式"><option value="card">作品典藏卡</option><option value="plain">純作品</option><option value="social">社群直式 4:5</option></select>

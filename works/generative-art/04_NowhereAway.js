@@ -133,6 +133,31 @@
   let orbitDrag;
 
   let cleaner, globeRenderer;
+  const startsFrontal = P5Hub.frontOnly && !isGlobe;
+  let frontal = startsFrontal;
+  let initialIds, revealAt;
+
+  function onFront(p) {
+    return p.u < L + p.r || p.u > LOOP - p.r;
+  }
+
+  function frontState(action) {
+    const clean = elapsed + 1e-8 >= C.cycleSeconds;
+    // The camera alone is restricted during the first sweep. The same
+    // cleaner route and particles continue through both normal turnovers.
+    if (action === 'reveal' && clean && frontal) {
+      revealAt = elapsed;
+      frontal = false;
+      resumeOrbit();
+    }
+    const period = C.cleaningMode === 'turnover' ? turnoverPeriod() :
+      C.cycleSeconds + (C.cleaningMode === 'alternate' ? C.travelSeconds : C.cleaningMode === 'flip' ? C.flipSeconds : 0);
+    const settled = revealAt != null && elapsed + 1e-8 >= period;
+    const complete = revealAt != null && elapsed + 1e-8 >= 2 * period;
+    const unique = new Set(P.map(p => p.id));
+    return { clean, settled, complete, before: initialIds.size, after: P.length, front: P.filter(onFront).length,
+      conserved: unique.size === P.length && unique.size === initialIds.size && P.every(p => initialIds.has(p.id)) };
+  }
   let cleaningFace = 0;
 
   const clamp = (x, a, b) =>
@@ -173,6 +198,8 @@
     if (isGlobe) globeRenderer.reset(seed, C);
 
     P = [];
+    frontal = startsFrontal;
+    revealAt = undefined;
     pushLoad = falling = 0;
     elapsed = acc = 0;
     paused = false;
@@ -198,6 +225,7 @@
       );
 
       P.push({
+        id: i,
 
         u: f * L + mix(rad, L - rad, r()),
         v: mix(rad, L - rad, r()),
@@ -236,6 +264,11 @@
         Object.assign(closest, { marker: true, r: C.markerSize, color, kind });
         walls(closest);
       }
+    }
+    if (frontal) {
+      initialIds = new Set(P.map(p => p.id));
+      auto = false;
+      yaw = orbitYaw = 0;
     }
     cleaner = cleanerRoute(0);
 
@@ -329,6 +362,12 @@
     return inverted ? worker(t, L - start, L - end) : worker(t, start, end);
   }
 
+  function turnoverPeriod() {
+    const dropAt = C.cycleSeconds + C.alignSeconds + C.flipSeconds;
+    return C.turnoverArrival === 'appear' ? dropAt + Math.max(C.dropSeconds, C.turnoverAppearSeconds)
+      : dropAt + C.dropSeconds + C.travelSeconds;
+  }
+
   function turnoverRoute(t) {
     const aimAt = C.cycleSeconds;
     const flipAt = aimAt + C.alignSeconds;
@@ -336,7 +375,7 @@
     const travelAt = dropAt + C.dropSeconds;
     const appears = C.turnoverArrival === 'appear';
     const appearanceWindow = Math.max(C.dropSeconds, C.turnoverAppearSeconds);
-    const period = appears ? dropAt + appearanceWindow : travelAt + C.travelSeconds;
+    const period = turnoverPeriod();
     const cycle = Math.floor(t / period);
     const age = t - cycle * period;
     const parity = cycle % 2;
@@ -554,6 +593,7 @@
 
   function physics() {
 
+    if (frontal && elapsed + 1e-8 >= C.cycleSeconds) return;
     const previous = cleaner;
     const previousFace = cleaningFace;
     elapsed += DT;
@@ -576,7 +616,6 @@
     let sliding = 0;
 
     for (const p of P) {
-
       const f = Math.floor(p.u / L);
       const x = p.u - f * L;
       const role = (f - cleaningFace + 4) % 4;
@@ -715,6 +754,35 @@
     ) {
       collide();
     }
+  }
+
+  // A comparison can revisit a previous point without repeating every
+  // collision since the initial seed. The constant fragment properties are
+  // retained; only the evolving state is copied.
+  function captureComparisonState() {
+    const particles = new Float64Array(P.length * 5);
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i];
+      particles.set([p.u, p.v, p.vx, p.vy, p.a], i * 5);
+    }
+    return { particles, elapsed, pushLoad, falling, cleaningFace, cleaner: { ...cleaner } };
+  }
+
+  function restoreComparisonState(state) {
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i], start = i * 5;
+      p.u = state.particles[start];
+      p.v = state.particles[start + 1];
+      p.vx = state.particles[start + 2];
+      p.vy = state.particles[start + 3];
+      p.a = state.particles[start + 4];
+    }
+    elapsed = state.elapsed;
+    pushLoad = state.pushLoad;
+    falling = state.falling;
+    cleaningFace = state.cleaningFace;
+    cleaner = { ...state.cleaner };
+    acc = 0;
   }
 
   // =====================================
@@ -1017,7 +1085,7 @@
       const distance = Math.abs(angleDelta(yaw, cleaner.cameraYaw));
       orbitRecovery = C.orbitResumeSeconds * mix(.5, 1, distance / Math.PI);
       // Choose the nearest equivalent angle to the moving camera's rejoin point.
-      const target = turnoverRoute(elapsed + orbitRecovery).cameraYaw;
+      const target = cleanerRoute(elapsed + orbitRecovery).cameraYaw;
       orbitYaw = target + angleDelta(target, yaw);
     }
     orbitStart = elapsed;
@@ -1191,10 +1259,12 @@
   }
 
   function renderCube() {
+    if (frontal) yaw = 0;
     cy = Math.cos(yaw);
     sy = Math.sin(yaw);
 
-    const tilt = C.tilt * Math.PI / 180 + cleaner.flip;
+    const tiltFactor = frontal ? 0 : revealAt == null ? 1 : ease(clamp((elapsed - revealAt) / C.alignSeconds, 0, 1));
+    const tilt = tiltFactor * C.tilt * Math.PI / 180 + cleaner.flip;
     ct = Math.cos(tilt);
     st = Math.sin(tilt);
     const discRadius = C.discRadius * (cleaner.displayScale ?? 1);
@@ -1427,10 +1497,14 @@
           return { counts, total: P.length, face: cleaningFace };
         }
       },
+      scene: frontState,
       score: !isGlobe,
       drawSnapshot: isGlobe ? undefined : drawSnapshot,
       scoreAt: seconds => scoreCues(cleanerRoute(seconds)),
       canvas, settings: C, groups, reset,
+      compareStep: seconds => { if (seconds > 0) physics(); },
+      compareCapture: captureComparisonState,
+      compareRestore: restoreComparisonState,
       integers: ['count', 'lanes', 'collisionPasses'],
       validate: () => { C.maxSize = Math.max(C.minSize, C.maxSize); },
       setPaused: value => { paused = value; },
@@ -1441,6 +1515,7 @@
       ]
     });
 
+    if (frontal) { canvas.style.touchAction = 'pan-y'; return; }
     canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', event => {
       if (orbitDrag || !event.isPrimary || event.button !== 0) return;
@@ -1496,6 +1571,7 @@
     }
 
     render();
+    if (frontal && !P5Hub.story && elapsed + 1e-8 >= C.cycleSeconds && !paused) P5Hub.frontDone();
   };
 
 })();

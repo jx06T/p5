@@ -10,6 +10,7 @@
   <script src="../works/generative-art/presets.js" defer></script>
   <script src="score.js" defer></script>
   <script src="video.js" defer></script>
+  <script src="compare.js" defer></script>
   <script src="hub.js" defer></script>
   <title>Studio · 生成藝術</title>
 </head>
@@ -18,31 +19,89 @@
     <header class="toolbar">
       <select id="work" aria-label="選擇作品"></select>
       <a class="exhibition-link" href="../">展覽</a>
+      <a class="exhibition-link" href="../studio/story/" hidden>分鏡與探索</a>
       <div class="toolbar-group" aria-label="播放與匯出">
         <button id="pause" type="button" disabled title="Space">暫停</button>
         <button id="screenshot" type="button" disabled title="S">截圖</button>
-        <button id="video" type="button" disabled>影片</button>
         <button id="soundtrack" type="button" aria-pressed="false" hidden>配樂</button>
-        <button id="parameters" type="button" aria-controls="panel" aria-expanded="true">參數</button>
         <button id="present" type="button" title="H 或 Esc 離開，觸控可連點兩下">展示</button>
       </div>
-      <div class="toolbar-group" aria-label="畫布預覽">
+      <div id="preview-tools" class="toolbar-group" aria-label="畫布預覽">
         <button id="zoom-out" type="button" aria-label="縮小畫布">−</button>
         <label class="zoom-input"><input id="zoom" type="number" min="20" max="500" step="any" value="100" aria-label="預覽百分比，相對適合視窗"><span>%</span></label>
         <button id="zoom-in" type="button" aria-label="放大畫布">＋</button>
         <button id="fit" type="button" title="0">適合視窗</button>
         <button id="pan" type="button" aria-pressed="false" title="開啟後拖曳移動預覽">平移</button>
       </div>
+      <div class="toolbar-group panel-toggles" aria-label="編輯面板">
+        <button id="parameters" type="button" aria-controls="panel" aria-expanded="true">參數</button>
+        <button id="preset-toggle" type="button" aria-controls="preset-panel" aria-expanded="false" hidden>預設</button>
+        <button id="video" type="button" aria-controls="video-export" aria-expanded="false" disabled>影片</button>
+      </div>
     </header>
     <section class="body">
-      <iframe id="viewer" title="作品預覽"></iframe>
+      <div class="preview-zone">
+        <iframe id="viewer" title="作品預覽"></iframe>
+        <section id="compare-stage" aria-labelledby="compare-title" hidden>
+          <header class="compare-header">
+            <div><h2 id="compare-title">同步比較</h2><p>從預設面板勾選版本，點選畫面即可編輯該版本參數。</p></div>
+            <div class="actions">
+              <button id="compare-table-toggle" type="button" aria-expanded="false" aria-controls="compare-table-panel">差異表</button>
+              <button id="compare-close" type="button">退出比較</button>
+            </div>
+          </header>
+          <section id="compare-animations" aria-label="同步動畫預覽" hidden>
+            <div class="compare-playbar">
+              <div class="actions">
+                <button id="compare-play" type="button" aria-pressed="true">暫停</button>
+                <button id="compare-restart" type="button">重播</button>
+                <label class="compare-seed-label">共同種子 <input id="compare-seed" type="number" min="0" max="4294967295" step="1" required></label>
+                <button id="compare-random" type="button" title="全部使用新的共同種子">換種子</button>
+              </div>
+              <div class="actions compare-time-options">
+                <label>同步方式 <select id="compare-clock">
+                  <option value="progress">相同相對進度</option>
+                  <option value="time">相同經過時間</option>
+                </select></label>
+                <label id="compare-span-wrap" hidden>區間（秒） <input id="compare-span" type="number" min="1" max="180" step="1" value="95"></label>
+                <div id="compare-preview-pages" class="actions" hidden>
+                  <button id="compare-preview-prev" type="button" aria-label="上一組動畫預覽">‹</button>
+                  <span id="compare-preview-page"></span>
+                  <button id="compare-preview-next" type="button" aria-label="下一組動畫預覽">›</button>
+                </div>
+              </div>
+            </div>
+            <div class="compare-timeline">
+              <input id="compare-progress" type="range" min="0" max="1000" step="1" value="0" aria-label="所有動畫的共同播放進度">
+              <output id="compare-position" for="compare-progress">0.0%</output>
+            </div>
+            <div id="compare-preview-rail" class="compare-preview-rail" aria-label="並排動畫預覽"></div>
+            <p id="compare-preview-empty" hidden>在參數預設勾選想比較的版本。</p>
+            <p id="compare-preview-status" role="status"></p>
+          </section>
+          <p id="compare-preview-unavailable" hidden>此作品目前可比較參數數值。四件生成藝術及地球版支援同步動畫預覽。</p>
+          <section id="compare-table-panel" aria-label="參數差異" hidden>
+            <div class="compare-options">
+              <label><input id="compare-differences" type="checkbox" checked> 僅顯示差異</label>
+              <p id="compare-summary" role="status"></p>
+            </div>
+            <div class="compare-table-wrap" tabindex="0" aria-label="參數比較表"></div>
+          </section>
+        </section>
+      </div>
+      <button id="exit-present" type="button" title="Esc" hidden>退出展示 ×</button>
+      <div class="studio-panels">
       <aside id="panel" aria-label="作品參數">
         <div class="panel-top">
           <div class="panel-heading">
             <h1 id="work-title"></h1>
-            <button id="preset-toggle" type="button" aria-controls="presets" aria-expanded="false" hidden>參數預設</button>
+            <button id="compare-toggle" type="button" disabled>比較參數</button>
           </div>
           <output id="status" aria-live="off">載入作品中…</output>
+          <div id="compare-editor" hidden>
+            <span id="compare-editor-name"></span>
+            <button id="compare-use-current" type="button">套用至主預覽</button>
+          </div>
         </div>
         <div id="actions" class="actions"></div>
         <div id="progress-wrap" hidden>
@@ -63,12 +122,32 @@
           </div>
           <div id="fields"></div>
           <div class="actions">
-            <button class="primary" type="submit">套用／重播</button>
+            <button id="apply-settings" class="primary" type="submit">套用／重播</button>
             <button id="new-seed" type="button" title="R">新種子</button>
-            <button id="defaults" type="button">恢復預設</button>
+          </div>
+          <div class="draft-actions">
+            <span id="draft-status" role="status"></span>
+            <div class="actions">
+              <button id="save-current" type="button">儲存新預設</button>
+              <button id="preset-copy" type="button" title="複製目前編輯中的參數與種子">複製預設文字</button>
+            </div>
           </div>
         </form>
-        <form id="presets" hidden>
+        <p id="notice" role="status"></p>
+      </aside>
+      <aside id="preset-panel" aria-label="參數預設" hidden>
+        <div class="panel-heading">
+          <h2>參數預設</h2>
+          <div class="actions">
+            <button id="preset-compare" type="button">比較</button>
+            <button id="preset-close" type="button" aria-label="關閉預設面板">×</button>
+          </div>
+        </div>
+        <div id="presets" hidden>
+          <div id="compare-selection-tools" class="compare-selection-tools" hidden>
+            <span id="compare-count">已選 0 組</span>
+            <button id="compare-clear" type="button">清除選取</button>
+          </div>
           <div id="preset-list" aria-label="參數預設清單"></div>
           <div class="preset-status">
             <p id="preset-feedback" role="status">點選預設即可重播。</p>
@@ -78,44 +157,60 @@
               <button id="preset-next" type="button" aria-label="下一頁預設">›</button>
             </div>
           </div>
-          <div class="preset-row">
-            <input id="preset-name" type="text" aria-label="預設名稱" placeholder="預設名稱" maxlength="60" required>
-            <button id="preset-save" class="primary" type="submit" aria-label="儲存目前設定">儲存</button>
-            <button id="preset-copy" type="button" title="複製目前參數，包含尚未套用的修改">複製預設文字</button>
-          </div>
-        </form>
-        <p id="notice" role="status"></p>
+        </div>
       </aside>
+      <aside id="video-export" aria-labelledby="video-title" hidden>
+        <div class="panel-heading">
+          <h2 id="video-title">匯出影片</h2>
+          <button id="video-close" type="button" aria-label="關閉影片面板">×</button>
+        </div>
+        <p id="video-source"></p>
+        <form id="video-form">
+          <div class="video-seed">
+            <label for="video-seed">錄製種子</label>
+            <input id="video-seed" type="number" min="0" max="4294967295" step="1" required>
+            <label class="video-check"><input id="video-current-seed" type="checkbox" checked> 使用目前種子</label>
+          </div>
+          <div class="video-fields">
+            <label>寬度（px）<input id="video-width" type="number" min="120" max="3840" step="2" required></label>
+            <label>高度（px）<input id="video-height" type="number" min="120" max="3840" step="2" required></label>
+            <label>幀率<select id="video-fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
+            <label>錄製終點<select id="video-end"><option value="seconds">指定秒數</option><option value="finish">錄製到結束</option></select></label>
+            <label id="video-duration-wrap">時長（秒）<input id="video-duration" type="number" min="1" max="180" step=".1" required></label>
+          </div>
+          <p id="video-end-help"></p>
+          <label id="video-audio-wrap"><input id="video-audio" type="checkbox"> 包含配樂</label>
+          <p id="video-status" role="status"></p>
+          <progress id="video-progress" max="1" value="0" aria-label="錄製進度" hidden></progress>
+          <div class="actions">
+            <button id="video-start" class="primary" type="submit">開始錄製</button>
+            <button id="video-batch" type="button">批次錄製四件</button>
+            <button id="video-cancel" type="button" hidden>取消錄製</button>
+            <a id="video-download" hidden>下載影片</a>
+          </div>
+          <ol id="video-files" aria-label="已完成的批次影片" hidden></ol>
+        </form>
+      </aside>
+      </div>
     </section>
   </main>
-  <dialog id="video-export" aria-labelledby="video-title">
-    <h2 id="video-title">匯出影片</h2>
-    <p>從目前已套用的參數與種子開頭錄製，保留作品比例。請留在此分頁，實際幀率依裝置效能而定。</p>
-    <form id="video-form">
-      <div class="video-fields">
-        <label>寬度（px）<input id="video-width" type="number" min="120" max="3840" step="2" required></label>
-        <label>高度（px）<input id="video-height" type="number" min="120" max="3840" step="2" required></label>
-        <label>時長（秒）<input id="video-duration" type="number" min="1" max="180" step=".1" required></label>
-        <label>幀率<select id="video-fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
-      </div>
-      <label id="video-audio-wrap"><input id="video-audio" type="checkbox"> 包含配樂</label>
-      <p id="video-status" role="status"></p>
-      <progress id="video-progress" max="1" value="0" aria-label="錄製進度" hidden></progress>
-      <div class="actions">
-        <button id="video-start" class="primary" type="submit">開始錄製</button>
-        <button id="video-batch" type="button">批次錄製四件</button>
-        <button id="video-cancel" type="button" hidden>取消錄製</button>
-        <a id="video-download" hidden>下載影片</a>
-        <button id="video-close" type="button">關閉</button>
-      </div>
-      <ol id="video-files" aria-label="已完成的批次影片" hidden></ol>
-    </form>
-  </dialog>
   <dialog id="preset-export" aria-labelledby="preset-export-title" aria-describedby="preset-export-help">
     <h2 id="preset-export-title">複製預設文字</h2>
     <p id="preset-export-help">瀏覽器無法自動複製，請手動複製下方文字。</p>
     <textarea id="preset-export-text" aria-label="預設 JSON" rows="10" readonly spellcheck="false"></textarea>
     <form method="dialog"><button type="submit">關閉</button></form>
+  </dialog>
+  <dialog id="save-preset-dialog" aria-labelledby="save-preset-title">
+    <form id="save-current-form">
+      <h2 id="save-preset-title">儲存新預設</h2>
+      <label class="save-name">預設名稱<input id="save-current-name" maxlength="60" required autocomplete="off"></label>
+      <p>儲存目前欄位與種子，包含尚未套用的修改。</p>
+      <p id="save-current-feedback" role="status"></p>
+      <div class="actions">
+        <button class="primary" type="submit">儲存</button>
+        <button id="save-current-cancel" type="button">取消</button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

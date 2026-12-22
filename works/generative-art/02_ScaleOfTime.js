@@ -591,7 +591,7 @@
     }
 
     // 依照實際平均半徑反推年齡
-    let markedAge, uniform = false;
+    let markedAge, selectedRing, uniform = false;
 
     function currentAge() {
         if (uniform) return cfg.years * Math.min(1, elapsed / cfg.duration);
@@ -659,6 +659,23 @@
 
         // 平滑繪製目前正在生長的年輪
         drawFront(ctx, age);
+        if (selectedRing) {
+            ctx.save();
+            ctx.beginPath();
+            const i = Math.min(cfg.years - 1, Math.floor(selectedRing));
+            outline(ctx, rings[i], rings[i+1], selectedRing - i);
+            ctx.shadowColor = '#f5ae47';
+            ctx.shadowBlur = 9;
+            ctx.strokeStyle = '#ffe4a0';
+            ctx.lineWidth = 2.35;
+            ctx.stroke();
+            ctx.beginPath();
+            const r = rings[i][0] + (rings[i+1][0] - rings[i][0]) * (selectedRing - i);
+            ctx.arc(SIZE/2 + r * cs[0], SIZE/2 + r * sn[0], 5, 0, TAU);
+            ctx.fillStyle = '#fff2bb';
+            ctx.fill();
+            ctx.restore();
+        }
         if (markedAge) {
             ctx.save();
             ctx.beginPath();
@@ -746,6 +763,10 @@
         pc = paper.getContext('2d');
 
         P5Hub.mount({
+            scene(action) {
+                if (action === 'mark') selectedRing = currentAge();
+                if (action === 'compare') selectedRing = undefined;
+            },
             customView: () => Boolean(markedAge),
             explore(action, value) {
                 if (action === 'close') {
@@ -762,6 +783,7 @@
                 }
             },
             canvas, settings: cfg, groups, reset: rebuild, loop: true, score: true, drawSnapshot,
+            compareSeek: seconds => { elapsed = Math.min(cfg.duration, seconds); },
             integers: ['years', 'texture'],
             setPaused: value => { paused = value; },
             actions: [{ id: 'finish', label: '完成', run: finish }]

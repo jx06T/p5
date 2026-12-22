@@ -28,13 +28,35 @@ window.P5HubRevisedExhibitionBatch = window.P5HubPreviousExhibitionBatch.map(cli
   preset: { '01P': '01Q', '02N': '02O', '03T': '03U', '04W': '04X' }[clip.preset]
 }));
 
-window.P5HubExhibitionBatch = window.P5HubRevisedExhibitionBatch.map(clip =>
-  clip.preset === '04X' ? { ...clip, preset: '04Y' } : clip
-);
+window.P5HubExhibitionBatch = window.P5HubRevisedExhibitionBatch.map(clip => ({
+  ...clip,
+  preset: clip.preset === '04X' ? '04Y' : clip.preset,
+  versionName: '第一代版本'
+}));
 
 window.P5HubParseSeed = value => {
   if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff ? value : undefined;
+};
+
+// Resolve partial presets using the same field rules in Studio and the runner.
+window.P5HubResolveValues = (base, fields, values, integers = []) => {
+  const result = { ...base };
+  for (const field of fields) {
+    const value = values?.[field.id];
+    if (field.type === 'checkbox' && typeof value === 'boolean') {
+      result[field.id] = value;
+    } else if (field.type === 'select' && field.options.some(([key]) => key === value)) {
+      result[field.id] = value;
+    } else if (field.type === 'color' && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) {
+      result[field.id] = value;
+    } else if (field.type === 'number' && Number.isFinite(value)) {
+      const limited = Math.max(field.min, Math.min(field.max, value));
+      result[field.id] = integers.includes(field.id) ? Math.round(limited) : limited;
+    }
+  }
+  if ('minSize' in result && 'maxSize' in result) result.maxSize = Math.max(result.minSize, result.maxSize);
+  return result;
 };
 
 window.P5HubKey = event => {

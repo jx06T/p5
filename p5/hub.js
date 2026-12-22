@@ -8,19 +8,27 @@
   const form = $('settings');
   const fields = $('fields');
   const category = $('category');
-  const presetForm = $('presets');
+  const presetContent = $('presets');
   const presetToggle = $('preset-toggle');
-  const presetName = $('preset-name');
   const presetList = $('preset-list');
   const presetFeedback = $('preset-feedback');
-  const presetSave = $('preset-save');
   const presetCopy = $('preset-copy');
   const presetExport = $('preset-export');
+  const saveDialog = $('save-preset-dialog');
+  const compareStage = $('compare-stage');
+  const comparisonView = P5HubCompare(compareStage);
+  const compareSelection = new Set();
+  const compareEditors = new Map();
 
   let work;
   let channel;
   let meta;
   let draft;
+  let referenceValues;
+  let comparing = false, comparisonKey = 'current', comparisonSeed, mainSeedText;
+  let hasOpenedComparison = false;
+  let comparisonApply;
+  let videoOpen = false;
   let viewPresets = false;
   let presetGroups = [];
   let presetPage = 0;
@@ -52,8 +60,8 @@
 
   function syncScore() {
     const available = Boolean(meta?.values.soundtrack);
-    const playing = available && scoreWanted && !recording;
-    $('soundtrack').hidden = !available;
+    const playing = available && scoreWanted && !recording && !comparing;
+    $('soundtrack').hidden = !available || comparing;
     $('soundtrack').setAttribute('aria-pressed', playing);
     if (!playing) {
       scoreLoading = undefined;
@@ -95,15 +103,19 @@
 
   function showPanel() {
     $('panel').hidden = !panelOpen || presenting;
+    $('preset-panel').hidden = !viewPresets || presenting || !meta?.fields.length;
     $('parameters').setAttribute('aria-expanded', panelOpen && !presenting);
+    presetToggle.setAttribute('aria-expanded', !$('preset-panel').hidden);
+    $('video-export').hidden = !videoOpen || presenting;
+    $('video').setAttribute('aria-expanded', !$('video-export').hidden);
   }
 
   function showPresets(visible) {
+    viewPresets = visible;
     presetToggle.hidden = !meta?.fields.length;
-    presetToggle.textContent = visible ? '返回參數' : '參數預設';
-    presetToggle.setAttribute('aria-expanded', visible);
-    presetForm.hidden = !visible;
-    form.hidden = visible || !meta?.fields.length;
+    presetContent.hidden = !visible;
+    form.hidden = !meta?.fields.length;
+    showPanel();
   }
 
   function presetPrefix() {
@@ -116,6 +128,10 @@
 
   function findBuiltInPreset(id) {
     return builtInPresets().find(preset => preset.id === id?.toUpperCase());
+  }
+
+  function reflectPresetSeed() {
+    $('preset-seed').hidden = comparing || !activePreset || activePreset.key === 'defaults' || seedOverride === undefined;
   }
 
   function updateLocation() {
@@ -137,18 +153,27 @@
 
   function syncPresetButtons() {
     const pending = queuedPreset ?? loadingPreset;
-    presetSave.disabled = presetCopy.disabled = Boolean(pending);
+    const disabled = Boolean(pending || comparisonApply) || !meta?.fields.length;
+    presetCopy.disabled = $('save-current').disabled = $('compare-toggle').disabled = $('preset-compare').disabled = disabled;
+    $('apply-settings').disabled = disabled || (comparing && !compareSelection.has(comparisonKey));
+    $('compare-use-current').disabled = disabled;
     for (const button of presetList.querySelectorAll('button')) {
       const key = button.dataset.preset;
-      button.setAttribute('aria-pressed', activePreset?.key === key);
+      button.setAttribute('aria-pressed', comparing ? compareSelection.has(key) : activePreset?.key === key);
+      button.toggleAttribute('data-inspecting', comparing && comparisonKey === key);
       button.toggleAttribute('data-pending', pending?.key === key);
     }
   }
 
   function announcePreset() {
+    if (comparing) {
+      presetFeedback.textContent = '勾選要比較的版本。重新勾選預設可載入原設定。';
+      $('compare-count').textContent = '已選 ' + compareSelection.size + ' 組';
+      return;
+    }
     const pending = queuedPreset ?? loadingPreset;
     presetFeedback.textContent = pending ? '正在套用「' + pending.name + '」…' :
-      activePreset?.description || (activePreset ? '已套用「' + activePreset.name + '」。' : '點選預設即可重播。');
+      activePreset?.description || (activePreset ? '已套用「' + activePreset.name + '」。' : '點選預設即可載入並重播。');
   }
 
   function showPresetPage(change = 0, reveal = '') {
@@ -188,7 +213,11 @@
       if (index >= 0) presetPage = index;
     }
     presetPage = Math.min(pages.length - 1, Math.max(0, presetPage + change));
-    const displayed = pages[presetPage].map(({ label, presets }) => {
+    const visibleGroups = comparing ? [
+      { label: '目前設定', presets: [{ key: 'current', name: '目前編輯值' }] },
+      ...presetGroups.filter(group => group.presets.length)
+    ] : pages[presetPage];
+    const displayed = visibleGroups.map(({ label, presets }) => {
       const group = document.createElement('section');
       group.className = 'preset-group';
       group.setAttribute('aria-label', label);
@@ -203,7 +232,10 @@
         button.textContent = preset.name;
         button.title = preset.description ? preset.name + ' — ' + preset.description : preset.name;
         button.dataset.preset = preset.key;
-        button.addEventListener('click', () => loadPreset(preset));
+        button.addEventListener('click', () => {
+          if (comparing) toggleComparisonPreset(preset);
+          else loadPreset(preset);
+        });
         buttons.append(button);
       }
       group.append(title, buttons);
@@ -216,12 +248,15 @@
       displayed.push(empty);
     }
     presetList.replaceChildren(...displayed);
-    $('preset-pages').hidden = pages.length <= 1;
+    $('preset-pages').hidden = comparing || pages.length <= 1;
     $('preset-page-number').textContent = (presetPage + 1) + ' / ' + pages.length;
     $('preset-prev').disabled = presetPage === 0;
     $('preset-next').disabled = presetPage === pages.length - 1;
     syncPresetButtons();
     if (focused) [...presetList.querySelectorAll('button')].find(button => button.dataset.preset === focused)?.focus({ preventScroll: true });
+    if (comparing && reveal) {
+      [...presetList.querySelectorAll('button')].find(button => button.dataset.preset === reveal)?.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function refreshPresets(reveal) {
@@ -236,6 +271,7 @@
       presetFeedback.textContent = '目前無法讀取瀏覽器中的參數預設。';
     }
     presetGroups = [
+      { label: '原始設定', presets: [{ name: '作品原始設定', key: 'defaults', values: meta.defaults }] },
       { label: '內建風格', presets: builtInPresets() },
       { label: '我的預設', presets: names.map(name => ({ name, key: 'saved:' + name })) }
     ];
@@ -254,53 +290,328 @@
   }
 
   function readPresetDraft() {
-    if (!meta || loadingPreset || queuedPreset) return;
+    if (!meta || !draft || loadingPreset || queuedPreset || comparisonApply) return;
     const seedInput = $('seed');
-    if (!seedInput.validity.valid) {
-      presetFeedback.textContent = '種子需為 0 至 4294967295 的整數，請返回參數修正。';
+    const seed = seedInput.value === '' ? (comparing ? comparisonSeed : meta.seed) : P5HubParseSeed(seedInput.valueAsNumber);
+    if (!seedInput.validity.valid || seed === undefined) {
+      $('notice').textContent = '種子需為 0 至 4294967295 的整數。';
       return;
     }
     return {
-      name: presetName.value.trim().normalize('NFC'),
-      seed: seedInput.value ? seedInput.valueAsNumber : meta.seed,
-      values: draft
+      seed,
+      values: P5HubResolveValues(meta.defaults, meta.fields, draft, meta.integers)
     };
   }
 
-  function savePreset(event) {
-    event.preventDefault();
-    const settings = readPresetDraft();
-    if (!settings) return;
-    const { name, seed, values } = settings;
-    if (!name) {
-      presetFeedback.textContent = '請輸入預設名稱。';
-      return;
+  function updateDraftStatus() {
+    if (!meta || !draft || !referenceValues) return;
+    const differences = meta.fields.filter(field => draft[field.id] !== referenceValues[field.id]).length;
+    const editor = comparing ? compareEditors.get(comparisonKey) : undefined;
+    const applied = editor?.values ?? meta.values;
+    const pending = meta.fields.some(field => draft[field.id] !== applied[field.id]);
+    const status = differences ? '尚未儲存 · ' + differences + ' 項修改' : '參數無未儲存的變更';
+    $('draft-status').textContent = status + (pending ? '　·　尚未套用到預覽' : '') + (differences && !comparing ? '。可先比較再儲存。' : '');
+    $('draft-status').toggleAttribute('data-modified', differences > 0);
+    $('save-current').toggleAttribute('data-modified', differences > 0);
+    $('apply-settings').toggleAttribute('data-modified', pending);
+    if (editor) {
+      editor.draft = draft;
+      editor.reference = referenceValues;
     }
+  }
+
+  function storePreset(name) {
+    const settings = readPresetDraft();
+    if (!settings) return '請確認種子及參數已載入。';
+    const { seed, values } = settings;
+    name = name.trim().normalize('NFC');
+    if (!name) return '請輸入預設名稱。';
     const key = presetPrefix() + name;
     try {
       if (localStorage.getItem(key) !== null) {
-        presetFeedback.textContent = '已有同名的參數預設，請換個名稱。';
-        return;
+        return '已有同名的參數預設，請換個名稱。';
       }
       localStorage.setItem(key, JSON.stringify({ values, seed }));
     } catch {
-      presetFeedback.textContent = '儲存失敗，瀏覽器目前無法寫入參數預設。';
+      return '儲存失敗，瀏覽器目前無法寫入參數預設。';
+    }
+    draft = { ...values };
+    referenceValues = { ...values };
+    if (!comparing && !activePreset && seed === meta.seed && meta.fields.every(field => meta.values[field.id] === values[field.id])) {
+      activePreset = { name, key: 'saved:' + name, seed, values };
+      updateLocation();
+      reflectPresetSeed();
+    }
+    showFields();
+    updateDraftStatus();
+    showPresets(true);
+    refreshPresets('saved:' + name);
+    if (comparing) renderComparison();
+    presetFeedback.textContent = '已儲存「' + name + '」。';
+    $('notice').textContent = '已儲存「' + name + '」。';
+    return '';
+  }
+
+  function resolvePreset(preset) {
+    if (preset.key === 'defaults') return { ...preset, seed: meta.seed, values: meta.defaults };
+    if (!preset.key.startsWith('saved:')) return preset;
+    try {
+      const saved = JSON.parse(localStorage.getItem(presetPrefix() + preset.name));
+      if (saved?.values && P5HubParseSeed(saved.seed) !== undefined) return { ...preset, ...saved };
+    } catch {}
+    return undefined;
+  }
+
+  function matchingSavedPreset(values, seed) {
+    const matches = presetGroups.flatMap(group => group.presets)
+      .filter(preset => preset.key.startsWith('saved:'))
+      .map(resolvePreset).filter(Boolean)
+      .filter(preset => {
+        const normalized = P5HubResolveValues(meta.defaults, meta.fields, preset.values, meta.integers);
+        return meta.fields.every(field => values[field.id] === normalized[field.id]);
+      });
+    return matches.find(preset => preset.seed === seed) ?? matches[0];
+  }
+
+  function refreshCompareSelection() {
+    const available = new Set(['current', ...presetGroups.flatMap(group => group.presets.map(preset => preset.key))]);
+    for (const key of compareSelection) {
+      if (!available.has(key)) compareSelection.delete(key);
+    }
+    announcePreset();
+    syncPresetButtons();
+  }
+
+  function comparisonCell(value, field) {
+    const cell = document.createElement('td');
+    if (field.type === 'color' && typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)) {
+      const swatch = document.createElement('span');
+      swatch.className = 'color-chip';
+      swatch.style.backgroundColor = value;
+      cell.append(swatch);
+    }
+    const label = field.type === 'checkbox' ? (value ? '開啟' : '關閉') :
+      field.type === 'select' ? field.options.find(([key]) => key === value)?.[1] ?? value : value;
+    cell.append(document.createTextNode(label ?? '—'));
+    return cell;
+  }
+
+  function comparisonEntries() {
+    const selected = presetGroups.flatMap(group => group.presets)
+      .filter(preset => compareSelection.has(preset.key))
+      .map(resolvePreset).filter(Boolean);
+    for (const preset of selected) {
+      if (!compareEditors.has(preset.key)) {
+        const values = P5HubResolveValues(meta.defaults, meta.fields, preset.values, meta.integers);
+        compareEditors.set(preset.key, { ...preset, values, draft: { ...values }, reference: { ...values } });
+      }
+    }
+    const entries = selected.map(preset => compareEditors.get(preset.key));
+    if (compareSelection.has('current')) entries.unshift(compareEditors.get('current'));
+    return entries;
+  }
+
+  function renderComparison() {
+    if (!meta || !draft || !comparing) return;
+    const entries = comparisonEntries();
+    comparisonView.update(entries);
+    if (!entries.some(entry => entry.key === comparisonKey)) selectComparison(entries[0]?.key ?? 'current', false);
+    refreshCompareSelection();
+    const wrapper = compareStage.querySelector('.compare-table-wrap');
+    wrapper.replaceChildren();
+    if (!entries.length) {
+      $('compare-summary').textContent = '勾選要比較的版本。';
       return;
     }
-    presetName.value = '';
-    presetFeedback.textContent = '已儲存「' + name + '」。';
-    refreshPresets('saved:' + name);
+    const table = document.createElement('table');
+    table.className = 'compare-table';
+    const header = table.createTHead().insertRow();
+    for (const name of ['參數', ...entries.map(preset => preset.name)]) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = name;
+      header.append(th);
+    }
+    const body = table.createTBody();
+    const differencesOnly = $('compare-differences').checked;
+    const rows = [
+      { id: 'seed', label: '原始種子', type: 'number', group: '生成起點' },
+      ...meta.fields
+    ];
+    let changedCount = 0, shownGroup = '';
+    for (const field of rows) {
+      const isSeed = field.id === 'seed' && field.group === '生成起點';
+      const values = entries.map(preset => isSeed ? preset.seed : preset.values[field.id]);
+      const current = values[0];
+      const differences = values.map((value, index) => index > 0 && value !== undefined &&
+        (field.type === 'color' ? String(value).toLowerCase() !== String(current).toLowerCase() : value !== current));
+      if (differences.some(Boolean)) changedCount++;
+      else if (differencesOnly) continue;
+      if (shownGroup !== field.group) {
+        shownGroup = field.group;
+        const groupRow = body.insertRow();
+        groupRow.className = 'compare-group';
+        const heading = document.createElement('th');
+        heading.colSpan = entries.length + 1;
+        heading.textContent = shownGroup;
+        groupRow.append(heading);
+      }
+      const row = body.insertRow();
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = field.label;
+      row.append(heading);
+      values.forEach((value, index) => {
+        const cell = comparisonCell(value, field);
+        cell.classList.toggle('different', differences[index]);
+        row.append(cell);
+      });
+    }
+    $('compare-summary').textContent = entries.length === 1 ? '已選 1 組版本。勾選另一組即可比較差異。' +
+      (differencesOnly ? '可取消「僅顯示差異」查看參數。' : '') :
+      '已選 ' + entries.length + ' 組版本 · ' + changedCount + ' 項與「' + entries[0].name + '」不同' +
+      (changedCount === 0 && differencesOnly ? '。可取消「僅顯示差異」查看全部參數。' : '');
+    wrapper.append(table);
+  }
+
+  function openComparison() {
+    if (comparing) { closeComparison(); return; }
+    if (!meta || !draft || loadingPreset || queuedPreset || recording) return;
+    mainSeedText = $('seed').value;
+    comparisonSeed = P5HubParseSeed(mainSeedText) ?? meta.seed;
+    compareEditors.clear();
+    compareEditors.set('current', {
+      key: 'current', name: '目前編輯值', seed: comparisonSeed,
+      draft, reference: referenceValues,
+      values: P5HubResolveValues(meta.defaults, meta.fields, draft, meta.integers)
+    });
+    comparing = true;
+    comparisonKey = 'current';
+    document.body.classList.add('comparing');
+    compareStage.hidden = false;
+    viewer.hidden = true;
+    $('preview-tools').hidden = true;
+    $('compare-selection-tools').hidden = false;
+    $('compare-editor').hidden = false;
+    $('compare-toggle').hidden = true;
+    $('preset-compare').textContent = '退出比較';
+    $('preset-compare').setAttribute('aria-pressed', 'true');
+    $('compare-table-panel').hidden = work.group === '生成藝術';
+    $('compare-table-toggle').setAttribute('aria-expanded', !$('compare-table-panel').hidden);
+    $('compare-table-toggle').textContent = $('compare-table-panel').hidden ? '差異表' : '收起差異表';
+    if (!hasOpenedComparison) {
+      compareSelection.add('current');
+      compareSelection.add(activePreset?.key ?? 'defaults');
+      hasOpenedComparison = true;
+    }
+    showPresets(true);
+    refreshPresets(activePreset?.key);
+    command('freeze-preview', { enabled: true });
+    syncScore();
+    const entries = comparisonEntries();
+    selectComparison(entries[0]?.key ?? 'current', false);
+    comparisonView.open({
+      id: work.id,
+      supported: work.group === '生成藝術',
+      width: meta.width,
+      height: meta.height,
+      seed: comparisonSeed,
+      duration: compareEditors.get('current').values.duration,
+      entries,
+      selected: selectComparison,
+      seedChanged(value) {
+        comparisonSeed = value;
+        $('seed').value = value;
+        refreshVideoSource();
+      },
+      playingChanged(value) { updatePause(!value); }
+    });
+    renderComparison();
+  }
+
+  function selectComparison(key, reveal = true) {
+    if (!comparing || !compareEditors.has(key)) return;
+    const previous = compareEditors.get(comparisonKey);
+    if (previous) {
+      previous.draft = draft;
+      previous.reference = referenceValues;
+    }
+    const editor = compareEditors.get(key);
+    comparisonKey = key;
+    draft = editor.draft;
+    referenceValues = editor.reference;
+    $('seed').value = comparisonSeed;
+    $('preset-seed').hidden = true;
+    $('compare-editor-name').textContent = editor.name;
+    $('status').textContent = '同步比較';
+    $('apply-settings').textContent = '更新比較預覽';
+    if (reveal) panelOpen = true;
+    showPanel();
+    if (reveal) $('panel').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (meta.fields.length) showFields();
+    updateDraftStatus();
+    syncPresetButtons();
+    refreshVideoSource();
+  }
+
+  function toggleComparisonPreset(preset) {
+    if (preset.key !== 'current' && !resolvePreset(preset)) return;
+    if (compareSelection.has(preset.key)) {
+      compareSelection.delete(preset.key);
+      if (preset.key !== 'current') compareEditors.delete(preset.key);
+    }
+    else compareSelection.add(preset.key);
+    renderComparison();
+    if (work.group !== '生成藝術' && compareSelection.has(preset.key)) selectComparison(preset.key);
+  }
+
+  function closeComparison() {
+    if (!comparing || comparisonApply) return;
+    const editor = compareEditors.get(comparisonKey);
+    if (editor) {
+      editor.draft = draft;
+      editor.reference = referenceValues;
+    }
+    const current = compareEditors.get('current');
+    draft = current.draft;
+    referenceValues = current.reference;
+    comparing = false;
+    compareEditors.clear();
+    comparisonView.close();
+    compareStage.hidden = true;
+    viewer.hidden = false;
+    $('preview-tools').hidden = false;
+    $('compare-selection-tools').hidden = true;
+    $('compare-editor').hidden = true;
+    $('compare-toggle').hidden = false;
+    $('preset-compare').textContent = '比較';
+    $('preset-compare').setAttribute('aria-pressed', 'false');
+    $('apply-settings').textContent = '套用／重播';
+    $('apply-settings').removeAttribute('data-modified');
+    $('seed').value = mainSeedText;
+    reflectPresetSeed();
+    $('status').textContent = meta?.width + ' × ' + meta?.height;
+    updatePause(meta?.paused);
+    if (!recording) command('freeze-preview', { enabled: false });
+    document.body.classList.remove('comparing');
+    announcePreset();
+    refreshPresets(activePreset?.key);
+    if (meta?.fields.length) showFields();
+    updateDraftStatus();
+    syncScore();
+    refreshVideoSource();
   }
 
   async function copyPreset() {
     const settings = readPresetDraft();
     if (!settings) return;
-    const { name, seed, values } = settings;
+    const { seed, values } = settings;
+    const selected = comparing ? compareEditors.get(comparisonKey) : activePreset;
     const text = JSON.stringify({
       format: 'p5-hub-preset',
       version: 1,
       work: work.id,
-      name: name || (activePreset?.key.startsWith('saved:') ? activePreset.name : '自訂預設'),
+      name: selected?.key.startsWith('saved:') ? selected.name : '自訂預設',
       seed,
       values
     }, null, 2);
@@ -316,21 +627,13 @@
       field.select();
       return;
     }
-    if (requestedChannel === channel) presetFeedback.textContent = '已複製預設文字。';
+    if (requestedChannel === channel) $('notice').textContent = '已複製預設文字。';
   }
 
   function loadPreset(preset) {
-    if (!meta) return;
+    if (!meta || comparisonApply || recording) return;
     if (!queuedPreset && loadingPreset?.key === preset.key) return;
-    let saved = preset;
-    if (preset.key.startsWith('saved:')) {
-      try {
-        saved = JSON.parse(localStorage.getItem(presetPrefix() + preset.name));
-      } catch {
-        presetFeedback.textContent = '無法讀取這組參數預設。';
-        return;
-      }
-    }
+    const saved = resolvePreset(preset);
     if (!saved?.values || !Number.isInteger(saved.seed)) {
       presetFeedback.textContent = '找不到可載入的設定。';
       return;
@@ -342,9 +645,12 @@
   }
 
   function setPresentation(value) {
+    if (recording || comparisonApply) return;
+    if (value && comparing) closeComparison();
     presenting = value;
     if (presenting) pan = false;
     document.body.classList.toggle('presenting', presenting);
+    $('exit-present').hidden = !presenting;
     showPanel();
     syncPreview();
     updateLocation();
@@ -358,6 +664,8 @@
   }
 
   function selectWork(id, presetId, requestedSeed) {
+    if (recording || comparisonApply) return;
+    if (comparing) closeComparison();
     score?.close();
     score = scoreLoading = undefined;
     work = P5HubWorks.find(item => item.id === id) ?? P5HubWorks[0];
@@ -365,7 +673,10 @@
     seedOverride = P5HubParseSeed(requestedSeed);
     workSelect.value = work.id;
     channel = String(performance.now());
-    meta = draft = undefined;
+    meta = draft = referenceValues = undefined;
+    compareSelection.clear();
+    hasOpenedComparison = false;
+    if (saveDialog.open) saveDialog.close();
     pan = false;
     zoom = 100;
     try {
@@ -376,20 +687,20 @@
     }
     $('pause').disabled = $('screenshot').disabled = true;
     $('video').disabled = true;
+    $('video-start').disabled = $('video-batch').disabled = true;
     $('soundtrack').hidden = true;
     $('work-title').textContent = work.title;
     $('status').textContent = '載入作品中…';
     $('notice').textContent = '';
     $('actions').replaceChildren();
     $('progress-wrap').hidden = true;
-    presetName.value = '';
     presetFeedback.textContent = '';
     loadingPreset = queuedPreset = undefined;
     presetGroups = [];
     presetPage = 0;
     cancelAnimationFrame(presetFrame);
     presetFrame = 0;
-    showPresets(false);
+    showPresets(viewPresets);
     updatePause(false);
     viewer.title = work.title + '｜作品預覽';
     const previewParams = new URLSearchParams({ id: work.id, channel });
@@ -433,6 +744,7 @@
         } else {
           draft[spec.id] = spec.type === 'checkbox' ? input.checked : input.value;
         }
+        updateDraftStatus();
       });
       row.append(label, input);
       fields.append(row);
@@ -454,6 +766,7 @@
     meta = data;
     draft = { ...data.values };
     activePreset = findBuiltInPreset(data.presetId);
+    referenceValues = { ...(activePreset ? data.values : data.defaults) };
     seedOverride = data.seedOverride;
     updateLocation();
     $('pause').disabled = $('screenshot').disabled = false;
@@ -465,16 +778,25 @@
     $('progress-wrap').hidden = !data.seek;
     $('progress').value = 0;
     $('seed').value = data.seed;
-    $('preset-seed').hidden = !activePreset || seedOverride === undefined;
+    reflectPresetSeed();
     const groups = [...new Set(data.fields.map(field => field.group))];
     category.replaceChildren(...groups.map(group => new Option(group, group)));
     page = 0;
     pageSize = 1;
     showPresets(viewPresets && Boolean(groups.length));
-    if (!presetForm.hidden) {
-      announcePreset();
-      refreshPresets(activePreset?.key);
-    } else if (groups.length) showFields();
+    refreshPresets(activePreset?.key);
+    if (!activePreset) {
+      activePreset = matchingSavedPreset(data.values, data.seed);
+      if (activePreset) {
+        referenceValues = { ...data.values };
+        reflectPresetSeed();
+        showPresetPage(0, activePreset.key);
+      }
+    }
+    announcePreset();
+    if (groups.length) showFields();
+    syncPresetButtons();
+    updateDraftStatus();
     for (const action of data.actions) {
       if (action.hidden) continue;
       const button = document.createElement('button');
@@ -484,9 +806,19 @@
       $('actions').append(button);
     }
     syncPreview(true);
+    refreshVideoSource();
   }
 
   function shortcut(id) {
+    if (recording || comparisonApply) return;
+    if (comparing) {
+      if (id === 'escape') closeComparison();
+      else if (id === 'present') setPresentation(true);
+      else if (id === 'pause') comparisonView.togglePlay();
+      else if (id === 'screenshot') comparisonView.screenshot();
+      else if (id === 'new-seed') setComparisonSeed(crypto.getRandomValues(new Uint32Array(1))[0]);
+      return;
+    }
     switch (id) {
       case 'present':
         setPresentation(!presenting);
@@ -525,18 +857,42 @@
         break;
       case 'settings': {
         if (data.command === 'loop-seed') {
-          if ($('seed').value === String(meta.seed)) $('seed').value = data.seed;
+          if (comparing) {
+            if (mainSeedText === String(meta.seed)) mainSeedText = String(data.seed);
+          } else if ($('seed').value === String(meta.seed)) $('seed').value = data.seed;
           meta.seed = data.seed;
           seedOverride = data.seedOverride;
-          $('preset-seed').hidden = !activePreset || seedOverride === undefined;
+          reflectPresetSeed();
           updateLocation();
+          refreshVideoSource();
           break;
         }
         const modified = Object.entries(data.values).some(([key, value]) => value !== meta.values[key]);
         meta.seed = data.seed;
         meta.values = data.values;
+        meta.paused = data.paused;
         syncScore();
         seedOverride = data.seedOverride;
+        if (comparing) {
+          if (data.command === 'apply' && comparisonApply && data.request === comparisonApply.request) {
+            const transfer = comparisonApply;
+            comparisonApply = undefined;
+            setComparisonTransferPending(false);
+            const current = compareEditors.get('current');
+            draft = current.draft = { ...data.values };
+            referenceValues = current.reference = transfer.reference;
+            mainSeedText = String(data.seed);
+            activePreset = transfer.preset;
+            closeComparison();
+            updateLocation();
+            $('notice').textContent = '已套用選取的設定。';
+            break;
+          }
+          if (modified) activePreset = undefined;
+          mainSeedText = String(data.seed);
+          updateLocation();
+          break;
+        }
         if (data.patch) {
           for (const id of data.patch) draft[id] = data.values[id];
         } else {
@@ -547,34 +903,50 @@
         updatePause(data.paused);
         if (data.command === 'load-preset' && loadingPreset) {
           activePreset = loadingPreset;
+          referenceValues = { ...data.values };
           loadingPreset = undefined;
           announcePreset();
           syncPresetButtons();
           schedulePreset();
         } else if (modified) {
-          activePreset = undefined;
+          activePreset = matchingSavedPreset(data.values, data.seed);
+          if (activePreset) referenceValues = { ...data.values };
           announcePreset();
           syncPresetButtons();
         }
-        $('preset-seed').hidden = !activePreset || seedOverride === undefined;
+        if (data.command === 'defaults') referenceValues = { ...meta.defaults };
+        reflectPresetSeed();
         updateLocation();
         if (!form.hidden) showFields();
+        updateDraftStatus();
+        refreshVideoSource();
         break;
       }
       case 'preset-error':
         loadingPreset = undefined;
         presetFeedback.textContent = '這組參數預設無法套用。';
+        $('notice').textContent = '這組參數預設無法套用。';
         syncPresetButtons();
         schedulePreset();
         break;
+      case 'apply-error':
+        if (comparisonApply) {
+          if (data.request !== comparisonApply.request) break;
+          comparisonApply = undefined;
+          setComparisonTransferPending(false);
+        }
+        $('notice').textContent = '參數套用失敗，請調整設定後再試一次。';
+        break;
       case 'pause':
+        meta.paused = data.paused;
         if (data.paused) score?.mute();
-        updatePause(data.paused);
+        if (!comparing) updatePause(data.paused);
         break;
       case 'score':
-        score?.update(data);
+        if (!comparing) score?.update(data);
         break;
       case 'status':
+        if (comparing) break;
         $('status').textContent = data.text;
         if (Number.isFinite(data.progress)) $('progress').value = Math.round(data.progress * 1000);
         break;
@@ -593,17 +965,87 @@
     }
   });
 
-  workSelect.addEventListener('change', () => selectWork(workSelect.value));
-  $('pause').addEventListener('click', () => command('pause'));
-  $('screenshot').addEventListener('click', () => command('screenshot'));
-  $('video').addEventListener('click', () => P5HubVideo.open({
-    id: work.id, seed: meta.seed, values: { ...meta.values }, width: meta.width, height: meta.height,
-    recordingChanged(value) {
-      recording = value;
-      command('freeze-preview', { enabled: value });
-      syncScore();
+  function setComparisonSeed(value) {
+    const seed = P5HubParseSeed(value);
+    if (seed === undefined) {
+      $('seed').value = comparisonSeed;
+      return;
     }
-  }));
+    comparisonSeed = seed;
+    $('seed').value = seed;
+    comparisonView.changeSeed(seed);
+    refreshVideoSource();
+  }
+
+  function lockStudio(value) {
+    workSelect.disabled = value;
+    for (const id of ['pause', 'screenshot', 'present', 'parameters', 'preset-toggle', 'video']) {
+      $(id).disabled = value;
+    }
+    $('panel').inert = $('preset-panel').inert = compareStage.inert = value;
+  }
+
+  function setComparisonTransferPending(value) {
+    lockStudio(value);
+    comparisonView.suspend(value, '正在將設定套用至主預覽…');
+    syncPresetButtons();
+  }
+
+  function applyComparisonToCurrent() {
+    if (!comparing || recording || comparisonApply) return;
+    const settings = readPresetDraft();
+    if (!settings) return;
+    const editor = compareEditors.get(comparisonKey);
+    const originalPreset = presetGroups.flatMap(group => group.presets).find(preset => preset.key === comparisonKey);
+    const source = comparisonKey === 'current' ? activePreset : originalPreset && resolvePreset(originalPreset);
+    const original = source && P5HubResolveValues(meta.defaults, meta.fields, source.values, meta.integers);
+    const preset = original && meta.fields.every(field => settings.values[field.id] === original[field.id]) ? source : matchingSavedPreset(settings.values, settings.seed);
+    const request = crypto.getRandomValues(new Uint32Array(2)).join('-');
+    comparisonApply = { request, preset, reference: { ...(preset ? settings.values : editor.reference) } };
+    setComparisonTransferPending(true);
+    command('apply', { ...settings, request });
+  }
+
+  function recordingChanged(value) {
+    recording = value;
+    lockStudio(value);
+    if (comparing) comparisonView.suspend(value);
+    command('freeze-preview', { enabled: value || comparing });
+    syncScore();
+  }
+
+  function videoSnapshot() {
+    if (!meta) return undefined;
+    const editor = comparing ? compareEditors.get(comparisonKey) : undefined;
+    return {
+      id: work.id,
+      name: editor?.name ?? activePreset?.name ?? work.title,
+      seed: comparing ? comparisonSeed : meta.seed,
+      values: { ...(editor?.values ?? meta.values) },
+      width: meta.width,
+      height: meta.height,
+      canFinish: ['shape-of-popularity', 'scale-of-time', 'one-centimeter'].includes(work.id),
+      recordingChanged
+    };
+  }
+
+  function refreshVideoSource() {
+    if (videoOpen && meta && !recording) P5HubVideo.update(videoSnapshot());
+  }
+
+  function toggleVideoPanel() {
+    if (recording || !meta) return;
+    videoOpen = !videoOpen;
+    if (videoOpen) P5HubVideo.open(videoSnapshot());
+    showPanel();
+    if (videoOpen) $('video-export').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  workSelect.addEventListener('change', () => selectWork(workSelect.value));
+  $('pause').addEventListener('click', () => shortcut('pause'));
+  $('screenshot').addEventListener('click', () => shortcut('screenshot'));
+  $('video').addEventListener('click', toggleVideoPanel);
+  $('video-close').addEventListener('click', toggleVideoPanel);
   $('soundtrack').addEventListener('click', async () => {
     try {
       if (!scoreWanted) {
@@ -617,6 +1059,7 @@
     }
   });
   $('present').addEventListener('click', () => setPresentation(true));
+  $('exit-present').addEventListener('click', () => setPresentation(false));
   $('parameters').addEventListener('click', () => { panelOpen = !panelOpen; showPanel(); });
   $('fit').addEventListener('click', () => shortcut('fit'));
   $('pan').addEventListener('click', () => { pan = !pan; syncPreview(); if (pan) viewer.focus(); });
@@ -627,33 +1070,95 @@
   $('prev').addEventListener('click', () => { page--; showFields(); });
   $('next').addEventListener('click', () => { page++; showFields(); });
   $('progress').addEventListener('input', () => command('seek', { value: $('progress').valueAsNumber / 1000 }));
-  $('new-seed').addEventListener('click', () => command('new-seed'));
+  $('new-seed').addEventListener('click', () => shortcut('new-seed'));
+  $('seed').addEventListener('change', () => {
+    if (comparing) setComparisonSeed($('seed').value);
+  });
   $('preset-seed').addEventListener('click', () => {
     if (activePreset && !loadingPreset && !queuedPreset) command('preset-seed', { seed: activePreset.seed });
   });
-  $('defaults').addEventListener('click', () => command('defaults'));
   presetToggle.addEventListener('click', () => {
-    viewPresets = presetForm.hidden;
-    showPresets(viewPresets);
+    showPresets(!viewPresets);
     if (viewPresets) {
       announcePreset();
       refreshPresets(activePreset?.key);
-    } else showFields();
+    }
   });
-  presetForm.addEventListener('submit', savePreset);
+  $('preset-close').addEventListener('click', () => showPresets(false));
+  $('compare-toggle').addEventListener('click', openComparison);
+  $('preset-compare').addEventListener('click', openComparison);
+  $('compare-close').addEventListener('click', closeComparison);
+  $('compare-table-toggle').addEventListener('click', () => {
+    const section = $('compare-table-panel');
+    section.hidden = !section.hidden;
+    $('compare-table-toggle').setAttribute('aria-expanded', !section.hidden);
+    $('compare-table-toggle').textContent = section.hidden ? '差異表' : '收起差異表';
+  });
+  $('compare-differences').addEventListener('change', renderComparison);
+  $('compare-clear').addEventListener('click', () => {
+    compareSelection.clear();
+    for (const key of compareEditors.keys()) {
+      if (key !== 'current') compareEditors.delete(key);
+    }
+    renderComparison();
+  });
+  $('compare-use-current').addEventListener('click', applyComparisonToCurrent);
+  $('save-current').addEventListener('click', () => {
+    if (!meta || loadingPreset || queuedPreset || comparisonApply) return;
+    $('save-current-name').value = '';
+    $('save-current-feedback').textContent = '';
+    saveDialog.showModal();
+    $('save-current-name').focus();
+  });
+  $('save-current-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = $('save-current-name').value.trim().normalize('NFC');
+    const error = storePreset(name);
+    if (error) $('save-current-feedback').textContent = error;
+    else {
+      saveDialog.close();
+      const key = 'saved:' + name;
+      const savedChannel = channel;
+      requestAnimationFrame(() => {
+        if (channel !== savedChannel) return;
+        showPresetPage(0, key);
+        const saved = [...presetList.querySelectorAll('button')].find(button => button.dataset.preset === key);
+        saved?.focus({ preventScroll: true });
+        saved?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
+    }
+  });
+  $('save-current-cancel').addEventListener('click', () => saveDialog.close());
   presetCopy.addEventListener('click', copyPreset);
   $('preset-prev').addEventListener('click', () => showPresetPage(-1));
   $('preset-next').addEventListener('click', () => showPresetPage(1));
   window.addEventListener('storage', event => {
-    if (!presetForm.hidden && (!event.key || event.key.startsWith(presetPrefix()))) refreshPresets();
+    if (meta && (!event.key || event.key.startsWith(presetPrefix()))) {
+      refreshPresets();
+      if (comparing) renderComparison();
+    }
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    command('apply', { values: draft, seed: $('seed').valueAsNumber });
+    if (recording || comparisonApply || loadingPreset || queuedPreset) return;
+    const settings = readPresetDraft();
+    if (!settings) return;
+    if (comparing) {
+      if (!compareSelection.has(comparisonKey)) return;
+      const editor = compareEditors.get(comparisonKey);
+      editor.values = settings.values;
+      editor.draft = draft = { ...editor.values };
+      showFields();
+      updateDraftStatus();
+      renderComparison();
+      refreshVideoSource();
+      return;
+    }
+    command('apply', settings);
   });
 
   window.addEventListener('keydown', event => {
-    if (presetExport.open || $('video-export').open) return;
+    if (presetExport.open || saveDialog.open || recording) return;
     const id = P5HubKey(event);
     if (!id) return;
     event.preventDefault();
@@ -665,7 +1170,18 @@
     const focused = document.activeElement;
     showPresetPage(0, presetList.contains(focused) ? focused.dataset.preset : '');
   }).observe(presetList);
-  selectWork(initial.get('work'), initial.get('preset'), initial.get('seed'));
+  const initialWork = initial.get('work') ?? 'one-centimeter';
+  let initialPreset = initial.get('preset');
+  if (!initial.has('work') && !initial.has('preset')) {
+    try {
+      if (!localStorage.getItem('p5-hub:v1:settings:' + initialWork)) {
+        initialPreset = P5HubExhibitionBatch.find(clip => clip.id === initialWork)?.preset;
+      }
+    } catch {
+      initialPreset = P5HubExhibitionBatch.find(clip => clip.id === initialWork)?.preset;
+    }
+  }
+  selectWork(initialWork, initialPreset, initial.get('seed'));
   if (presenting) setPresentation(true);
   else showPanel();
 })();

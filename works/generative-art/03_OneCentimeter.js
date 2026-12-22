@@ -950,6 +950,7 @@
         }
       },
       canvas, settings: C, groups, reset, seek, loop: true, score: true, drawSnapshot,
+      compareSeek: seconds => { elapsed = Math.min(C.duration, seconds); },
       integers: ['grid', 'islands', 'largeIslands', 'traces', 'majorEvery'],
       setPaused: value => { paused = value; },
       actions: [

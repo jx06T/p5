@@ -43,6 +43,10 @@
   const viewer = element('viewer');
   const detail = element('detail');
   const statement = element('statement');
+  new ResizeObserver(([entry]) => {
+    const height = entry.target.getBoundingClientRect().height;
+    if (height > 0) statement.style.setProperty('--statement-height', height + 'px');
+  }).observe(viewer.closest('.screen'));
   const statementButton = element('statement-toggle');
   const fullscreenButton = element('fullscreen');
   const pauseButton = element('pause');
@@ -65,7 +69,9 @@
   base.href = document.baseURI;
   const root = new URL('../', base.href);
   const slugs = ['popular-shape','scale-of-time','one-more-centimeter','nowhere-away'];
-  const lab = ExhibitionLab(element('lab'), viewer, command);
+  const experience = element('experience');
+  const enter = element('enter');
+  let session;
   const savedKey = 'exhibition:saved:v1';
   const get = key => { try { return localStorage.getItem(key); } catch { return null; } };
   const put = (key, value) => { try { localStorage.setItem(key, value); return true; } catch { return false; } };
@@ -75,7 +81,7 @@
       works.some(w => w.id === item?.id) && P5HubParseSeed(item.seed) !== undefined &&
       typeof item.image === 'string' && item.image.startsWith('data:image/'));
   } catch {}
-  let touring = false, exploring = false, idle, transition, outputGain;
+  let idle, outputGain;
   const volume = element('volume');
   volume.value = get('exhibition:volume') ?? 68;
   let active, currentPreset, currentSeed, channel, ready, paused, audioContext, soundRequest, score;
@@ -99,11 +105,15 @@
     return 'exhibition-images/' + preset + '.webp';
   }
 
+  function versionName(work, preset) {
+    return P5HubExhibitionBatch.find(clip => clip.id === work.id && clip.preset === preset)?.versionName ?? preset;
+  }
+
   function recordSeed(value) {
     const seed = P5HubParseSeed(value);
     if (!active || seed === undefined) return;
     currentSeed = seed;
-    element('seed').textContent = currentPreset + '　SEED ' + seed;
+    element('seed').textContent = versionName(active, currentPreset) + '　SEED ' + seed;
     reflectHeart();
     const url = new URL(location.href);
     if (url.searchParams.get('seed') === String(seed) && url.searchParams.get('preset') === currentPreset) return;
@@ -258,7 +268,7 @@
     ink.fillText('Seed ' + snapshot.seed, output.width / scale - margin, 274);
     if (social) {
       ink.textAlign = 'left';
-      ink.fillText('消失的尺度　/　' + currentPreset, margin, 4480);
+      ink.fillText('慣性　/　' + versionName(work, currentPreset), margin, 4480);
       ink.font = '56px ui-monospace, monospace';
       ink.fillText(artworkUrl(work, snapshot.seed, currentPreset), margin, 4620, 3600);
     }
@@ -307,7 +317,7 @@
       output.width = 0;
       element('format').disabled = false;
       encodingScreenshot = shareCreate8K.disabled = false;
-      captureButton.disabled = !ready || !!transition;
+      captureButton.disabled = !ready;
     }
   }
 
@@ -348,14 +358,14 @@
       return;
     }
     const previous = active;
-    clearTimeout(transition);
-    transition = undefined;
-    element('interlude').hidden = true;
-    if (exploring) setExplore(false);
-    if (!work) touring = false;
-    element('explore').disabled = element('heart').disabled = true;
+    session?.close();
+    enter.disabled = element('heart').disabled = true;
     document.querySelectorAll('.statement details').forEach(d => d.open = false);
-    document.querySelectorAll('.card video').forEach(v => { v.pause(); v.hidden = true; });
+    document.querySelectorAll('.card video').forEach(v => {
+      v.pause();
+      v.hidden = true;
+      v.closest('.card').classList.remove('is-playing');
+    });
     if (shareDialog.open) shareDialog.close();
     wake();
     clearScreenshot();
@@ -364,6 +374,7 @@
     stopScore();
     ready = false;
     active = work;
+    if (work) stopGalleryMotion();
     currentPreset = preset;
     currentSeed = work ? seed : undefined;
     element('gallery').hidden = Boolean(work);
@@ -376,6 +387,7 @@
       viewer.contentWindow.location.replace('about:blank');
       document.title = galleryTitle;
       document.body.style.removeProperty('--art-background');
+      resumeGallery(previous);
       if (focus && previous) document.getElementById('card-' + previous.id).focus();
       return;
     }
@@ -387,13 +399,18 @@
     const image = preset === final.preset ? 'exhibition-images/' + work.image : artworkImage(work, preset);
     const i = works.indexOf(work);
     element('number').textContent = '0' + (i + 1) + '　/　04';
-    element('seed').textContent = preset + '　SEED ' + seed;
+    element('seed').textContent = versionName(work, preset) + '　SEED ' + seed;
     for (const [id, offset] of [['prev',3],['next',1]]) {
       const other = works[(i + offset) % 4];
       element(id).href = artworkUrl(other);
       element(id).onclick = e => follow(e, other);
     }
-    reflectTour();
+    const research = element('research');
+    research.innerHTML = InertiaScenes.notes[i];
+    for (const link of research.querySelectorAll('a[href]')) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
     statement.scrollTop = 0;
     document.title = work.chinese + ' · ' + galleryTitle;
     document.body.style.setProperty('--art-background', 'url("' + image + '")');
@@ -402,16 +419,6 @@
     element('theme').textContent = '融入議題｜' + work.issue;
     element('concept').textContent = work.concept;
     element('loading').textContent = '作品載入中…';
-    if (touring && !navigator.connection?.saveData) {
-      const next = works[(i+1)%works.length];
-      const resource = new URL(P5HubWorks.find(w => w.id === next.id).file, base.href);
-      if (!document.querySelector('link[rel="prefetch"][href="' + resource + '"]')) {
-        const hint = document.createElement('link');
-        hint.rel = 'prefetch';
-        hint.href = resource;
-        document.head.append(hint);
-      }
-    }
     element('loading').hidden = false;
     soundStatus.hidden = true;
     viewer.title = work.chinese + '的作品動畫';
@@ -439,7 +446,7 @@
     if (work && wantsSound) enableSound();
   }
 
-  function card(work) {
+  function card(work, preview = true) {
     const link = document.createElement('a');
     link.id = 'card-' + work.id;
     link.className = 'card';
@@ -460,22 +467,344 @@
     chinese.textContent = work.chinese;
     caption.dataset.no = '0' + (works.indexOf(work) + 1);
     caption.append(chinese, english);
-    const video = document.createElement('video');
-    video.muted = video.loop = video.playsInline = video.hidden = true;
-    video.setAttribute('aria-hidden','true');
-    video.preload = 'none';
-    link.onpointerenter = () => {
-      if (!matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches) return;
-      video.src ||= 'exhibition-images/' + work.preset + '.mp4';
-      video.play().then(() => { video.hidden = !!active || !link.matches(':hover'); }).catch(() => {});
-    };
-    link.onpointerleave = () => { video.pause(); video.hidden = true; };
-    link.append(photo, video, caption);
+    link.append(photo);
+    if (preview) {
+      const video = document.createElement('video');
+      video.muted = video.loop = video.playsInline = true;
+      video.setAttribute('aria-hidden','true');
+      video.preload = 'none';
+      link.append(video);
+    }
+    link.append(caption);
     return link;
   }
 
+  const rail = element('works');
+  const track = element('works-track');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const copies = 2;
+  const autoDelay = 8500;
+  const interactionDelay = 6000;
+  let galleryIndex = 0;
+  let galleryPlaying = !motion.matches;
+  let galleryTimer, wheelTimer, galleryFrame = 0;
+  let stride = 0, firstCenter = 0;
+  let position = 0, destination = 0, lastGalleryFrame;
+  let wheelActive = false, wheelStart = 0, drag;
+  let lastManualInput = -Infinity, suppressClickUntil = 0;
+  let autoMoving = false, previewCard, previewRequest = 0;
+  const galleryCards = [];
+  const railCards = [];
+  const dots = [];
+  const wrapIndex = index => ((index % works.length) + works.length) % works.length;
+
+  function stopGalleryPreview() {
+    previewRequest++;
+    if (!previewCard) return;
+    previewCard.querySelector('video').pause();
+    previewCard.classList.remove('is-playing');
+    previewCard = undefined;
+  }
+
+  function paintGallery() {
+    if (!stride) return;
+    const wrapped = wrapIndex(position);
+    // The repeated sets look identical on both sides of the seam. Only the
+    // visual position wraps, so fast input never runs out of scrollable space.
+    track.style.transform = 'translateX(' + (rail.clientWidth / 2 - firstCenter - wrapped * stride) + 'px)';
+    const nextIndex = wrapIndex(Math.round(wrapped));
+    if (galleryIndex !== nextIndex || dots[nextIndex].getAttribute('aria-current') !== 'true') {
+      galleryIndex = nextIndex;
+      for (const card of railCards) card.classList.toggle('is-current', Number(card.dataset.index) === nextIndex);
+      dots.forEach((dot, index) => dot.setAttribute('aria-current', index === nextIndex ? 'true' : 'false'));
+    }
+  }
+
+  function measureGallery() {
+    if (!rail.clientWidth || !galleryCards.length) return;
+    const first = galleryCards[0].getBoundingClientRect();
+    const repeated = railCards[(copies + 1) * works.length].getBoundingClientRect();
+    stride = (repeated.left - first.left) / works.length;
+    firstCenter = first.left - track.getBoundingClientRect().left + first.width / 2;
+    paintGallery();
+  }
+
+  function movingGallery() {
+    return wheelActive || Boolean(drag) || Math.abs(destination - position) > .002;
+  }
+
+  function reflectGallery() {
+    const button = element('gallery-auto');
+    const label = galleryPlaying ? '暫停自動播放' : '繼續自動播放';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', galleryPlaying);
+    if (!galleryPlaying || active || document.hidden || element('shelf').open || movingGallery()) {
+      stopGalleryPreview();
+      return;
+    }
+    const selected = galleryCards[galleryIndex];
+    if (!selected || selected === previewCard) return;
+    stopGalleryPreview();
+    previewCard = selected;
+    const request = ++previewRequest;
+    const video = selected.querySelector('video');
+    video.hidden = false;
+    video.src ||= 'exhibition-images/' + works[galleryIndex].preset + '.mp4';
+    video.play().then(() => {
+      if (request === previewRequest && previewCard === selected) selected.classList.add('is-playing');
+      else if (previewCard !== selected) video.pause();
+    }).catch(() => {});
+  }
+
+  function scheduleGallery() {
+    clearTimeout(galleryTimer);
+    if (!galleryPlaying || active || document.hidden || element('shelf').open || movingGallery()) return;
+    const delay = Math.max(autoDelay, lastManualInput + interactionDelay - performance.now());
+    galleryTimer = setTimeout(() => {
+      if (movingGallery() || performance.now() - lastManualInput < interactionDelay || !galleryPlaying) {
+        scheduleGallery();
+        return;
+      }
+      moveGallery(1, true);
+    }, delay);
+  }
+
+  function stopGalleryMotion() {
+    clearTimeout(galleryTimer);
+    clearTimeout(wheelTimer);
+    cancelAnimationFrame(galleryFrame);
+    galleryFrame = 0;
+    lastGalleryFrame = undefined;
+    wheelActive = autoMoving = false;
+    drag = undefined;
+    destination = position;
+    rail.classList.remove('is-moving', 'is-dragging');
+    stopGalleryPreview();
+  }
+
+  function finishGalleryMotion() {
+    if (wheelActive || drag) return;
+    position = destination = wrapIndex(Math.round(destination));
+    autoMoving = false;
+    rail.classList.remove('is-moving');
+    paintGallery();
+    reflectGallery();
+    scheduleGallery();
+  }
+
+  function animateGallery(now) {
+    galleryFrame = 0;
+    if (active || document.hidden || drag) return;
+    const elapsed = Math.min(50, now - (lastGalleryFrame ?? now - 16.7));
+    lastGalleryFrame = now;
+    const timeConstant = wheelActive ? 24 : 76;
+    position += (destination - position) * (1 - Math.exp(-elapsed / timeConstant));
+    if (Math.abs(destination - position) < .002) {
+      position = destination;
+      lastGalleryFrame = undefined;
+      paintGallery();
+      finishGalleryMotion();
+      return;
+    }
+    paintGallery();
+    galleryFrame = requestAnimationFrame(animateGallery);
+  }
+
+  function startGalleryMotion(smooth = true) {
+    clearTimeout(galleryTimer);
+    stopGalleryPreview();
+    rail.classList.add('is-moving');
+    if (!smooth || motion.matches) {
+      cancelAnimationFrame(galleryFrame);
+      galleryFrame = 0;
+      position = destination;
+      paintGallery();
+      finishGalleryMotion();
+    } else if (!galleryFrame) {
+      lastGalleryFrame = undefined;
+      galleryFrame = requestAnimationFrame(animateGallery);
+    }
+  }
+
+  function centerGallery(index, smooth = true) {
+    if (active || !galleryCards.length) return;
+    const current = Math.round(position);
+    let difference = wrapIndex(index) - wrapIndex(current);
+    if (difference > works.length / 2) difference -= works.length;
+    if (difference < -works.length / 2) difference += works.length;
+    stopGalleryMotion();
+    lastManualInput = performance.now();
+    destination = current + difference;
+    startGalleryMotion(smooth);
+  }
+
+  function moveGallery(direction, automatic = false) {
+    if (active || element('shelf').open) return;
+    const current = Math.round(destination);
+    stopGalleryMotion();
+    if (!automatic) lastManualInput = performance.now();
+    autoMoving = automatic;
+    destination = current + direction;
+    startGalleryMotion();
+  }
+
+  function resumeGallery(previous) {
+    measureGallery();
+    centerGallery(previous ? works.indexOf(previous) : galleryIndex, false);
+  }
+
+  function attachGallery() {
+    function appendTile(index, clone = false) {
+      const tile = card(works[index], !clone);
+      tile.dataset.index = index;
+      if (clone) {
+        tile.removeAttribute('id');
+        tile.setAttribute('aria-hidden', 'true');
+        tile.tabIndex = -1;
+      } else {
+        galleryCards.push(tile);
+        tile.addEventListener('focus', () => {
+          if (tile.matches(':focus-visible')) centerGallery(index, false);
+        });
+      }
+      railCards.push(tile);
+      track.append(tile);
+    }
+    for (let i = 0; i < copies * works.length; i++) appendTile(i % works.length, true);
+    works.forEach((work, index) => {
+      appendTile(index);
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.setAttribute('aria-label', work.chinese);
+      dot.textContent = String(index + 1).padStart(2, '0');
+      dot.onclick = () => centerGallery(index);
+      dots.push(dot);
+      element('gallery-pagination').append(dot);
+    });
+    for (let i = 0; i < copies * works.length; i++) appendTile(i % works.length, true);
+    element('gallery').addEventListener('wheel', event => {
+      if (active || element('shelf').open || event.ctrlKey || event.metaKey ||
+          event.target.closest('dialog') || !stride || drag) return;
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      if (!delta) return;
+      event.preventDefault();
+      if (!wheelActive) {
+        stopGalleryMotion();
+        wheelStart = destination;
+        wheelActive = true;
+      }
+      lastManualInput = performance.now();
+      destination += delta * (event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? rail.clientWidth : 1) / stride;
+      startGalleryMotion();
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => {
+        wheelActive = false;
+        const travel = destination - wheelStart;
+        const nearest = Math.round(destination);
+        destination = nearest === Math.round(wheelStart) && Math.abs(travel) > .12 ?
+          nearest + Math.sign(travel) : nearest;
+        startGalleryMotion();
+      }, 160);
+    }, { passive: false });
+
+    rail.addEventListener('dragstart', event => event.preventDefault());
+    rail.addEventListener('pointerdown', event => {
+      if (active || !event.isPrimary || event.button !== 0 || !stride) return;
+      stopGalleryMotion();
+      suppressClickUntil = 0;
+      lastManualInput = performance.now();
+      drag = { id: event.pointerId, x: event.clientX, startX: event.clientX,
+        startY: event.clientY, origin: position, time: event.timeStamp, velocity: 0, moved: false };
+    });
+    rail.addEventListener('pointermove', event => {
+      if (drag?.id !== event.pointerId) return;
+      if (!drag.moved) {
+        if (Math.abs(event.clientX - drag.startX) < 5) return;
+        if (Math.abs(event.clientY - drag.startY) > Math.abs(event.clientX - drag.startX)) return;
+        drag.moved = true;
+        rail.classList.add('is-dragging', 'is-moving');
+        rail.setPointerCapture(event.pointerId);
+      }
+      event.preventDefault();
+      const change = (drag.x - event.clientX) / stride;
+      const elapsed = Math.max(1, event.timeStamp - drag.time);
+      drag.velocity = .35 * drag.velocity + .65 * change / elapsed;
+      drag.x = event.clientX;
+      drag.time = event.timeStamp;
+      lastManualInput = performance.now();
+      position = destination += change;
+      paintGallery();
+    });
+    function finishDrag(event) {
+      if (drag?.id !== event.pointerId) return;
+      const finished = drag;
+      drag = undefined;
+      rail.classList.remove('is-dragging');
+      lastManualInput = performance.now();
+      const travel = position - finished.origin;
+      const velocity = event.timeStamp - finished.time < 100 && event.type !== 'pointercancel' ? finished.velocity : 0;
+      const momentum = Math.max(-3, Math.min(3, velocity * 150));
+      destination = Math.round(position + momentum);
+      if (finished.moved) {
+        suppressClickUntil = performance.now() + 400;
+        if (destination === Math.round(finished.origin) && Math.abs(travel) > .12) destination += Math.sign(travel);
+      }
+      startGalleryMotion();
+    }
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    rail.addEventListener('lostpointercapture', event => {
+      // Touch initially captures to the image. Transferring capture to the
+      // rail must not end the gesture when that image loses capture.
+      if (event.target === rail) finishDrag(event);
+    });
+    rail.addEventListener('click', event => {
+      if (performance.now() < suppressClickUntil) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    element('gallery-prev').onclick = () => moveGallery(-1);
+    element('gallery-next').onclick = () => moveGallery(1);
+    element('gallery-auto').onclick = () => {
+      galleryPlaying = !galleryPlaying;
+      lastManualInput = performance.now();
+      if (!galleryPlaying && autoMoving) {
+        stopGalleryMotion();
+        destination = Math.round(position);
+        startGalleryMotion();
+      }
+      reflectGallery();
+      scheduleGallery();
+    };
+    motion.addEventListener('change', event => {
+      if (event.matches) {
+        galleryPlaying = false;
+        if (!drag) centerGallery(galleryIndex, false);
+      }
+      reflectGallery();
+      scheduleGallery();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (active) return;
+      if (document.hidden) stopGalleryMotion();
+      else centerGallery(galleryIndex, false);
+    });
+    element('shelf').addEventListener('close', () => centerGallery(galleryIndex, false));
+    new ResizeObserver(() => {
+      if (!active && rail.clientWidth) measureGallery();
+    }).observe(rail);
+  }
+
   function shortcut(key) {
-    if (!transition && (key === 'pause' || key === 'new-seed')) command(key);
+    if (session) return;
+    if (key === 'step-back' || key === 'step-forward') {
+      element(key === 'step-back' ? 'prev' : 'next').click();
+      return;
+    }
+    if (key === 'pause') togglePlayback();
+    if (key === 'new-seed') command(key);
     if (key === 'escape' && active) {
       if (fullscreen) exitFullscreen();
       else navigate();
@@ -491,7 +820,7 @@
   }
   for (const type of ['pointerdown','pointermove','keydown']) document.addEventListener(type, wake);
   document.addEventListener('visibilitychange', () => {
-    command('freeze-preview', { enabled: document.hidden });
+    if (!session) command('freeze-preview', { enabled: document.hidden });
     if (document.hidden) score?.mute();
   });
   volume.oninput = () => {
@@ -500,68 +829,44 @@
   };
 
   function syncLoop() {
-    command('exhibition-auto-seed', { enabled: touring || autoSeed, touring });
+    command('exhibition-auto-seed', { enabled: autoSeed });
+  }
+  function togglePlayback() {
+    command('pause');
   }
 
-  function reflectTour() {
-    element('tour').textContent = touring ? '停止連續觀展' : '▷ 連續觀展';
-    element('tour').setAttribute('aria-pressed', touring);
-    element('tour-options').hidden = !touring;
-    autoSeedButton.hidden = touring || active === works[3];
-    syncLoop();
-  }
-
-  function advance() {
-    if (transition || shareDialog.open) return;
-    pauseButton.disabled = reseedButton.disabled = true;
-    captureButton.disabled = true;
-    const next = works[(works.indexOf(active) + 1) % works.length];
-    const title = element('interlude');
-    title.textContent = next.chinese;
-    title.hidden = false;
+  enter.onclick = () => {
+    if (!ready || session) return;
     command('freeze-preview', { enabled: true });
-    outputGain?.gain.setTargetAtTime(0, audioContext.currentTime, .22);
-    transition = setTimeout(() => {
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-      history.replaceState(null, '', artworkUrl(next, seed));
-      showLocation();
-    }, 1250);
-  }
-
-  function setTour(value) {
-    if (value && exploring) setExplore(false);
-    if (transition) {
-      clearTimeout(transition);
-      transition = undefined;
-      element('interlude').hidden = true;
-      command('freeze-preview', { enabled: false });
-      captureButton.disabled = pauseButton.disabled = reseedButton.disabled = !ready;
-      outputGain?.gain.setTargetAtTime(volume.value / 100, audioContext.currentTime, .1);
+    score?.mute();
+    if (wantsSound) {
+      audioContext ??= P5HubScore.context();
+      audioContext.resume().catch(() => {});
     }
-    touring = value;
-    reflectTour();
-  }
-  element('tour-start').onclick = () => {
-    touring = true;
-    navigate(works[0]);
-    if (wantsSound) enableSound();
+    session = InertiaPlayer(experience, {
+      work: active, index: works.indexOf(active), preset: currentPreset, seed: currentSeed,
+      context: audioContext, sound: wantsSound, volume: volume.value / 100,
+      onClose() {
+        session = undefined;
+        command('freeze-preview', { enabled: document.hidden });
+        enter.focus({ preventScroll: true });
+        wake();
+      }
+    });
   };
-  element('tour').onclick = () => setTour(!touring);
 
-  function setExplore(value) {
-    if (value === exploring) return;
-    if (value && touring) setTour(false);
-    exploring = value;
-    detail.classList.toggle('exploring', value);
-    element('lab').hidden = !value;
-    element('essay').hidden = value;
-    element('explore').setAttribute('aria-pressed', value);
-    element('intro').setAttribute('aria-pressed', !value);
-    if (value) lab.open();
-    else lab.close();
-  }
-  element('explore').onclick = () => setExplore(true);
-  element('intro').onclick = () => setExplore(false);
+  let swipe;
+  const area = element('detail');
+  area.addEventListener('touchstart', e => {
+    swipe = !session && !shareDialog.open && !e.target.closest('input,button,a,dialog') && e.touches.length === 1 ? e.touches[0] : null;
+  }, { passive: true });
+  area.addEventListener('touchend', e => {
+    if (!swipe || session) return;
+    const dx = e.changedTouches[0].clientX - swipe.clientX;
+    const dy = e.changedTouches[0].clientY - swipe.clientY;
+    swipe = null;
+    if (Math.abs(dx) > 54 && Math.abs(dy) < Math.abs(dx) * .6) shortcut(dx < 0 ? 'step-forward' : 'step-back');
+  });
 
   function favoriteIndex() {
     return favorites.findIndex(f => f.id === active?.id && f.preset === currentPreset && f.seed === currentSeed);
@@ -601,7 +906,7 @@
       img.alt = work.chinese;
       const a = document.createElement('a');
       a.href = artworkUrl(work, item.seed, item.preset);
-      a.append(img, work.chinese, document.createElement('br'), item.preset + ' · ' + item.seed);
+      a.append(img, work.chinese, document.createElement('br'), versionName(work, item.preset) + ' · ' + item.seed);
       a.onclick = e => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
@@ -617,7 +922,13 @@
       list.append(entry);
     }
   }
-  element('collection').onclick = () => { renderShelf(); element('shelf').showModal(); };
+  element('collection').onclick = () => {
+    stopGalleryMotion();
+    renderShelf();
+    element('shelf').showModal();
+    reflectGallery();
+    scheduleGallery();
+  };
   reflectHeart();
   element('format').onchange = () => {
     for (const link of [shareDownload, shareDownload8K]) {
@@ -638,9 +949,9 @@
     } catch { prompt('作品連結', url); }
   };
 
-  element('works').append(...works.map(card));
+  attachGallery();
   element('back').addEventListener('click', event => follow(event));
-  pauseButton.addEventListener('click', () => command('pause'));
+  pauseButton.addEventListener('click', togglePlayback);
   reseedButton.addEventListener('click', () => command('new-seed'));
   autoSeedButton.addEventListener('click', () => {
     autoSeed = !autoSeed;
@@ -689,13 +1000,12 @@
     switch (data.kind) {
       case 'ready':
         ready = true;
-        lab.setup(works.indexOf(active), data.values);
-        element('explore').disabled = element('heart').disabled = false;
+        enter.disabled = element('heart').disabled = false;
         if (document.hidden) command('freeze-preview', { enabled: true });
         recordSeed(data.seed);
         pauseButton.disabled = soundButton.disabled = reseedButton.disabled = false;
         captureButton.disabled = encodingScreenshot;
-        autoSeedButton.hidden = touring || data.values.loopMode !== 'new';
+        autoSeedButton.hidden = data.values.loopMode !== 'new';
         autoSeedButton.setAttribute('aria-pressed', autoSeed);
         syncLoop();
         reflectPause(data.paused);
@@ -703,14 +1013,8 @@
         send({ kind: 'preview', zoom: 100, presenting: true });
         connectScore();
         break;
-      case 'tour-end': if (touring) advance(); break;
       case 'activity': wake(); break;
-      case 'status':
-        if (exploring) lab.read();
-        if (touring && active === works[3] && data.time >= Number(element('tour-duration').value) && !paused) advance();
-        break;
       case 'settings':
-
         if (data.command === 'new-seed' || data.command === 'loop-seed') recordSeed(data.seed);
         break;
       case 'pause':
@@ -718,7 +1022,7 @@
         if (paused) score?.mute();
         break;
       case 'score':
-        if (!document.hidden && !shareSnapshot && !transition) score?.update(data);
+        if (!document.hidden && !shareSnapshot && !session) score?.update(data);
         break;
       case 'shortcut':
         if (!shareDialog.open) shortcut(data.command);
@@ -730,9 +1034,14 @@
   });
 
   window.addEventListener('keydown', event => {
-    if (shareDialog.open || element('shelf').open) return;
+    if (session || shareDialog.open || element('shelf').open) return;
     const key = P5HubKey(event);
-    if (active && (key === 'pause' || key === 'new-seed' || key === 'escape')) {
+    if (!active && (key === 'step-back' || key === 'step-forward')) {
+      event.preventDefault();
+      moveGallery(key === 'step-back' ? -1 : 1);
+      return;
+    }
+    if (active && (key === 'step-back' || key === 'step-forward' || key === 'pause' || key === 'new-seed' || key === 'escape')) {
       event.preventDefault();
       shortcut(key);
     }
