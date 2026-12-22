@@ -31,7 +31,7 @@ window.P5HubRevisedExhibitionBatch = window.P5HubPreviousExhibitionBatch.map(cli
 window.P5HubExhibitionBatch = window.P5HubRevisedExhibitionBatch.map(clip => ({
   ...clip,
   preset: clip.preset === '04X' ? '04Y' : clip.preset,
-  versionName: '第一代版本'
+  versionName: 'v1.0'
 }));
 
 window.P5HubParseSeed = value => {

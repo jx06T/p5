@@ -43,7 +43,15 @@
   const viewer = element('viewer');
   const detail = element('detail');
   const statement = element('statement');
+  const detailGrid = detail.querySelector('.detail-grid');
+  const statementContent = element('statement-content');
+  const statementMore = element('statement-more');
+  const statementExpand = element('statement-expand');
+  const statementDismiss = element('statement-dismiss');
+  const mobileLayout = matchMedia('(max-width: 860px)');
+  const landscapeSheet = matchMedia('(max-width: 860px) and (min-width: 550px) and (orientation: landscape) and (max-height: 500px)');
   new ResizeObserver(([entry]) => {
+    if (mobileLayout.matches && !fullscreen) return;
     const height = entry.target.getBoundingClientRect().height;
     if (height > 0) statement.style.setProperty('--statement-height', height + 'px');
   }).observe(viewer.closest('.screen'));
@@ -90,6 +98,7 @@
   let fullscreen = false;
   let nativeFullscreen = false;
   let statementOpen = false;
+  let mobileStatementOpen = false;
   let shareSnapshot, screenshotFile;
   let encodingScreenshot = false;
 
@@ -199,6 +208,47 @@
     }
   }
 
+  function measureMobileStatement() {
+    if (!active || fullscreen || !mobileLayout.matches || !detailGrid.clientHeight) return;
+    const concept = element('concept');
+    const conceptStyle = getComputedStyle(concept);
+    const contentStyle = getComputedStyle(statementContent);
+    const statementStyle = getComputedStyle(statement);
+    const lineBottom = concept.getBoundingClientRect().top - statementContent.getBoundingClientRect().top +
+      statementContent.scrollTop + parseFloat(conceptStyle.lineHeight);
+    const naturalHeight = Math.ceil(lineBottom + parseFloat(getComputedStyle(concept.parentElement).paddingBottom) +
+      parseFloat(contentStyle.paddingBottom) + statementExpand.offsetHeight +
+      parseFloat(statementStyle.borderTopWidth) + parseFloat(statementStyle.borderBottomWidth));
+    const beside = landscapeSheet.matches;
+    const available = detailGrid.clientHeight - (beside ? 0 : parseFloat(getComputedStyle(detailGrid).rowGap) || 0);
+    const minArtwork = Math.min(110, Math.max(48, available * .18));
+    const largest = Math.max(1, beside ? available : available - minArtwork);
+    const collapsed = Math.min(naturalHeight, largest);
+    const expanded = beside ? largest : Math.min(largest, Math.max(collapsed, Math.round(available * .76)));
+    for (const [name, height] of [['--sheet-collapsed', collapsed], ['--sheet-expanded', expanded]]) {
+      const value = height + 'px';
+      if (detail.style.getPropertyValue(name) !== value) detail.style.setProperty(name, value);
+    }
+  }
+
+  function syncStatementDismiss() {
+    statementDismiss.hidden = !active || !mobileLayout.matches || !(fullscreen ? statementOpen : mobileStatementOpen);
+  }
+
+  function setMobileStatement(open) {
+    const enabled = Boolean(active && mobileLayout.matches && !fullscreen);
+    mobileStatementOpen = enabled && open;
+    if (!mobileStatementOpen) statementContent.scrollTop = 0;
+    statementMore.hidden = enabled && !mobileStatementOpen;
+    statementExpand.hidden = !enabled;
+    statementExpand.setAttribute('aria-expanded', mobileStatementOpen);
+    statementExpand.querySelector('span').textContent = mobileStatementOpen ? '收起作品說明' : '展開作品說明';
+    detail.classList.toggle('statement-expanded', mobileStatementOpen);
+    syncStatementDismiss();
+    if (enabled) measureMobileStatement();
+    detail.classList.toggle('mobile-sheet-ready', enabled);
+  }
+
   function showStatement(open) {
     statementOpen = fullscreen && open;
     wake();
@@ -206,6 +256,7 @@
     statementButton.setAttribute('aria-expanded', statementOpen);
     labelControl(statementButton, statementOpen ? '收起說明' : '展開說明');
     detail.classList.toggle('has-statement', statementOpen);
+    syncStatementDismiss();
   }
 
   function setFullscreen(value) {
@@ -216,6 +267,8 @@
     labelControl(fullscreenButton, value ? '退出全螢幕' : '全螢幕');
     statementButton.hidden = !value;
     showStatement(false);
+    detail.classList.remove('mobile-sheet-ready');
+    setMobileStatement(false);
   }
 
   function exitFullscreen() {
@@ -384,6 +437,7 @@
     pauseButton.disabled = soundButton.disabled = reseedButton.disabled = captureButton.disabled = true;
     autoSeedButton.hidden = true;
     if (!work) {
+      setMobileStatement(false);
       viewer.contentWindow.location.replace('about:blank');
       document.title = galleryTitle;
       document.body.style.removeProperty('--art-background');
@@ -412,12 +466,15 @@
       link.rel = 'noopener noreferrer';
     }
     statement.scrollTop = 0;
+    statementContent.scrollTop = 0;
     document.title = work.chinese + ' · ' + galleryTitle;
     document.body.style.setProperty('--art-background', 'url("' + image + '")');
     element('work-english').textContent = work.english;
     element('work-title').textContent = work.chinese;
     element('theme').textContent = '融入議題｜' + work.issue;
     element('concept').textContent = work.concept;
+    detail.classList.remove('mobile-sheet-ready');
+    setMobileStatement(false);
     element('loading').textContent = '作品載入中…';
     element('loading').hidden = false;
     soundStatus.hidden = true;
@@ -807,6 +864,7 @@
     if (key === 'new-seed') command(key);
     if (key === 'escape' && active) {
       if (fullscreen) exitFullscreen();
+      else if (mobileStatementOpen) setMobileStatement(false);
       else navigate();
     }
   }
@@ -849,7 +907,7 @@
       onClose() {
         session = undefined;
         command('freeze-preview', { enabled: document.hidden });
-        enter.focus({ preventScroll: true });
+        (statementMore.hidden ? statementExpand : enter).focus({ preventScroll: true });
         wake();
       }
     });
@@ -858,7 +916,7 @@
   let swipe;
   const area = element('detail');
   area.addEventListener('touchstart', e => {
-    swipe = !session && !shareDialog.open && !e.target.closest('input,button,a,dialog') && e.touches.length === 1 ? e.touches[0] : null;
+    swipe = !session && !shareDialog.open && !e.target.closest('input,button,a,dialog,.statement') && e.touches.length === 1 ? e.touches[0] : null;
   }, { passive: true });
   area.addEventListener('touchend', e => {
     if (!swipe || session) return;
@@ -867,6 +925,7 @@
     swipe = null;
     if (Math.abs(dx) > 54 && Math.abs(dy) < Math.abs(dx) * .6) shortcut(dx < 0 ? 'step-forward' : 'step-back');
   });
+  area.addEventListener('touchcancel', () => { swipe = null; }, { passive: true });
 
   function favoriteIndex() {
     return favorites.findIndex(f => f.id === active?.id && f.preset === currentPreset && f.seed === currentSeed);
@@ -974,6 +1033,27 @@
   });
   fullscreenButton.addEventListener('click', toggleFullscreen);
   statementButton.addEventListener('click', () => showStatement(!statementOpen));
+  statementExpand.addEventListener('click', () => setMobileStatement(!mobileStatementOpen));
+  statementContent.addEventListener('click', event => {
+    if (!statementExpand.hidden && !mobileStatementOpen && !event.target.closest('button,a,input,summary,label,select,textarea')) {
+      setMobileStatement(true);
+    }
+  });
+  statementDismiss.addEventListener('click', () => {
+    if (fullscreen) {
+      showStatement(false);
+      statementButton.focus({ preventScroll: true });
+    } else {
+      setMobileStatement(false);
+      statementExpand.focus({ preventScroll: true });
+    }
+  });
+  mobileLayout.addEventListener('change', () => {
+    detail.classList.remove('mobile-sheet-ready');
+    setMobileStatement(false);
+  });
+  const statementSizer = new ResizeObserver(measureMobileStatement);
+  for (const target of [detailGrid, statementContent, statementExpand, element('concept')]) statementSizer.observe(target);
   document.addEventListener('fullscreenchange', () => {
     if (document.fullscreenElement === detail) {
       nativeFullscreen = true;

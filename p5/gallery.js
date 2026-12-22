@@ -77,11 +77,12 @@ document.body.insertAdjacentHTML('afterbegin', `
       <div class="screen-slot">
         <div id="screen" class="screen">
           <iframe id="viewer" title="作品動畫" tabindex="-1"></iframe>
-
+          <button id="statement-dismiss" type="button" aria-label="點擊作品收起說明" title="收起說明" hidden></button>
           <p id="loading" class="loading glass" role="status">作品載入中…</p>
         </div>
       </div>
       <article id="statement" class="glass statement" aria-labelledby="work-title">
+        <div id="statement-content">
         <div class="meta"><span id="number"></span><button id="heart" disabled>♡ 收藏</button></div>
         <header>
           <p id="work-english" class="work-english" lang="en"></p>
@@ -89,12 +90,19 @@ document.body.insertAdjacentHTML('afterbegin', `
           <p id="theme" class="theme"></p>
         </header>
         <div class="concept"><p id="concept"></p></div>
+        <div id="statement-more">
         <button class="pill" id="enter" disabled>開始沉浸體驗　↗</button>
         <details id="method"><summary>作品說明與資料來源</summary><div id="research"></div>
           <span id="seed"></span>
           <label>音量 <input type="range" id="volume" min="0" max="100"></label></details>
         <nav class="meta"><a href="../" id="prev">← 上一件</a><a href="../" id="next">下一件 →</a></nav>
         <p id="sound-status" class="sound-status" role="status" hidden></p>
+        </div>
+        </div>
+        <button id="statement-expand" type="button" aria-controls="statement-more" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+          <span>展開作品說明</span>
+        </button>
       </article>
     </div>
     <dialog id="experience" aria-label="沉浸體驗"></dialog>
